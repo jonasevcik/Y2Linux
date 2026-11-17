@@ -18,7 +18,7 @@ impl Controller {
         match call.kind {
             Kind::Power(on) => self.powered(on, answer),
             Kind::Connect(address) => self.connect_answer(&address, answer),
-            Kind::Cancel(_) | Kind::Quiet | Kind::Profile => {}
+            Kind::Cancel(_) | Kind::Quiet | Kind::Profile | Kind::HfpProfile => {}
             Kind::Volume(address) => self.volume_answer(&address, &answer),
             Kind::Disconnect(address) => {
                 if answer.is_err() {
@@ -244,6 +244,7 @@ fn label(kind: &Kind) -> &'static str {
         Kind::Volume(_) => "volume",
         Kind::Quiet => "quiet",
         Kind::Profile => "a2dp_profile",
+        Kind::HfpProfile => "hfp_profile",
         Kind::Remove(_) => "remove",
     }
 }

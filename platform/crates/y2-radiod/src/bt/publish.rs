@@ -81,6 +81,10 @@ impl Controller {
                 .filter(|_| !record.is_some_and(|r| r.no_absolute_volume)),
             transport: dev.transport.clone(),
             ended: record.and_then(|r| r.ended),
+            battery: dev
+                .connected
+                .then(|| self.hfp.battery.get(&dev.address).map(|r| r.percent))
+                .flatten(),
         }
     }
 

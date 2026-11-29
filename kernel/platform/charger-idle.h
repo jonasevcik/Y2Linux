@@ -3,4 +3,12 @@
 #define Y2_CHARGER_IDLE_H
 #include <linux/types.h>
 bool y2_charger_dormant_blocked(void);
+/* A 24-bit stream is running: the charger's poll slows and most polls skip the PMIC sampling (mt6323-charger.c). */
+#if IS_ENABLED(CONFIG_Y2_POWER)
+void y2_charger_stream_quiet(bool on);
+#else
+static inline void y2_charger_stream_quiet(bool on)
+{
+}
+#endif
 #endif

@@ -16,11 +16,17 @@
 #include "../../codecs/cs43130.h"
 #include "/project/kernel/platform/boot.h"
 
+/* links[0..2]: AFE headphone playback (front end), the DAC's serial port behind it, FM capture. Then, each optional and in
+ * this order: the built-in microphone ("audio-mic") and the 24-bit playback (y2-hires.c, "mediatek,hires") on the same serial
+ * port as the AFE. A link's place is its ALSA device number: with both, the microphone is 3 and 24-bit playback is 4. */
+#define Y2_LINKS 5
 struct y2_audio {
 	struct snd_soc_card card;
-	struct snd_soc_dai_link links[4];
-	struct snd_soc_dai_link_component cpus[4], codecs[4], platforms[4];
+	struct snd_soc_dai_link links[Y2_LINKS];
+	struct snd_soc_dai_link_component cpus[Y2_LINKS], codecs[Y2_LINKS], platforms[Y2_LINKS];
 	struct snd_soc_aux_dev amp;
+	struct mutex excl;
+	bool afe_open, hires_open;
 };
 static int y2_codec_params(struct snd_pcm_substream *s, struct snd_pcm_hw_params *params)
 {
@@ -36,6 +42,53 @@ static int y2_codec_init(struct snd_soc_pcm_runtime *rtd)
 					    SND_SOC_CLOCK_IN);
 }
 static const struct snd_soc_ops y2_codec_ops = { .hw_params = y2_codec_params };
+
+/* The AFE path and the 24-bit path drive the same DAC serial port and the same pads (GPIO43/44/46): one at a time. The
+ * second open fails with -EBUSY before it touches anything; Reborn opens the 24-bit PCM only at stream start. */
+static int y2_excl_get(struct snd_pcm_substream *s, bool hires)
+{
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(s);
+	struct y2_audio *y2 = container_of(rtd->card, struct y2_audio, card);
+	int ret = 0;
+
+	mutex_lock(&y2->excl);
+	if (hires ? y2->afe_open : y2->hires_open)
+		ret = -EBUSY;
+	else if (hires)
+		y2->hires_open = true;
+	else
+		y2->afe_open = true;
+	mutex_unlock(&y2->excl);
+	return ret;
+}
+static void y2_excl_put(struct snd_pcm_substream *s, bool hires)
+{
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(s);
+	struct y2_audio *y2 = container_of(rtd->card, struct y2_audio, card);
+
+	mutex_lock(&y2->excl);
+	if (hires)
+		y2->hires_open = false;
+	else
+		y2->afe_open = false;
+	mutex_unlock(&y2->excl);
+}
+static int y2_afe_startup(struct snd_pcm_substream *s) { return y2_excl_get(s, false); }
+static void y2_afe_shutdown(struct snd_pcm_substream *s) { y2_excl_put(s, false); }
+static int y2_hires_startup(struct snd_pcm_substream *s) { return y2_excl_get(s, true); }
+static void y2_hires_shutdown(struct snd_pcm_substream *s) { y2_excl_put(s, true); }
+static const struct snd_soc_ops y2_afe_ops = { .startup = y2_afe_startup, .shutdown = y2_afe_shutdown };
+/* The stream carries two 24-bit slots: 48 BCLK per frame, so the codec driver programs a 48-clock frame (LRCK period 47,
+ * high time 23) instead of the AFE's 64. */
+static int y2_hires_params(struct snd_pcm_substream *s, struct snd_pcm_hw_params *params)
+{
+	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(s);
+
+	return snd_soc_dai_set_sysclk(snd_soc_rtd_to_codec(rtd, 0), 0, params_rate(params) * 48, SND_SOC_CLOCK_IN);
+}
+static const struct snd_soc_ops y2_hires_ops = {
+	.startup = y2_hires_startup, .shutdown = y2_hires_shutdown, .hw_params = y2_hires_params,
+};
 /* POWER-FINAL-27 (ledger F20): stock powers VGP2 (the CS43131 VA/VP/VCP rail)
  * down whenever the DAC is idle; it has no other user. vgp2_idle_off=N, the
  * kernel default, keeps 26's always-on rail with one card reference; the
@@ -163,7 +216,7 @@ static void y2_node_put(void *node) { of_node_put(node); }
 static int y2_audio_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
-	struct device_node *afe, *codec, *amp, *mic;
+	struct device_node *afe, *codec, *amp, *mic, *hires;
 	struct regulator *vgp2;
 	struct y2_audio *y2;
 	int ret, i, links;
@@ -214,6 +267,13 @@ static int y2_audio_probe(struct platform_device *pdev)
 		if (ret)
 			return ret;
 	}
+	mutex_init(&y2->excl);
+	hires = of_parse_phandle(dev->of_node, "mediatek,hires", 0);
+	if (hires) {
+		ret = devm_add_action_or_reset(dev, y2_node_put, hires);
+		if (ret)
+			return ret;
+	}
 	links = mic ? 4 : 3;
 	for (i = 0; i < links; i++) {
 		static const char *const cpu_dai[] = { "DL1", "I2S", "FM", "MIC" };
@@ -237,6 +297,7 @@ static int y2_audio_probe(struct platform_device *pdev)
 	y2->links[0].name = "Y2 Headphone Playback";
 	y2->links[0].stream_name = "Y2 Headphone Playback";
 	y2->links[0].dynamic = 1;
+	y2->links[0].ops = &y2_afe_ops;
 	y2->links[0].trigger[0] = SND_SOC_DPCM_TRIGGER_POST;
 	y2->links[0].trigger[1] = SND_SOC_DPCM_TRIGGER_POST;
 	y2->codecs[1].of_node = codec;
@@ -254,11 +315,35 @@ static int y2_audio_probe(struct platform_device *pdev)
 	y2->links[2].capture_only = 1;
 	/* Built-in microphone: the MT6323 uplink codec into VUL. It shares IRQ2
 	 * with FM, so opening one while the other runs gives EBUSY. */
-	y2->codecs[3].of_node = mic;
-	y2->codecs[3].dai_name = "y2-mt6323-mic";
-	y2->links[3].name = "Y2 Mic Capture";
-	y2->links[3].stream_name = "Y2 Mic Capture";
-	y2->links[3].capture_only = 1;
+	if (mic) {
+		y2->codecs[3].of_node = mic;
+		y2->codecs[3].dai_name = "y2-mt6323-mic";
+		y2->links[3].name = "Y2 Mic Capture";
+		y2->links[3].stream_name = "Y2 Mic Capture";
+		y2->links[3].capture_only = 1;
+	}
+	/* 24-bit playback: the same DAC port in a 48-clock frame, fed by y2-hires instead of the AFE. */
+	if (hires) {
+		int h = links++;
+
+		y2->cpus[h].of_node = hires;
+		y2->cpus[h].dai_name = "y2-hires";
+		y2->platforms[h].of_node = hires;
+		y2->codecs[h].of_node = codec;
+		y2->codecs[h].dai_name = "cs43130-asp-pcm";
+		y2->links[h].cpus = &y2->cpus[h];
+		y2->links[h].num_cpus = 1;
+		y2->links[h].codecs = &y2->codecs[h];
+		y2->links[h].num_codecs = 1;
+		y2->links[h].platforms = &y2->platforms[h];
+		y2->links[h].num_platforms = 1;
+		y2->links[h].playback_only = 1;
+		y2->links[h].ignore_pmdown_time = 1;
+		y2->links[h].name = "Y2 HiRes Playback";
+		y2->links[h].stream_name = "Y2 HiRes Playback";
+		y2->links[h].dai_fmt = SND_SOC_DAIFMT_I2S | SND_SOC_DAIFMT_NB_NF | SND_SOC_DAIFMT_CBC_CFC;
+		y2->links[h].ops = &y2_hires_ops;
+	}
 	y2->card = (struct snd_soc_card) {
 		.name = "Y2Audio", .owner = THIS_MODULE, .dev = dev,
 		.dai_link = y2->links, .num_links = links,

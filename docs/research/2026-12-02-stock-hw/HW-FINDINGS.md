@@ -53,6 +53,17 @@ Confidence:
 | 14 | BLE: stock `LESupport=1`, HOGP host in mtkbt. | [code] R3 | Buildroot HOG plugin + platform + Reborn keys, small–medium | `btmgmt info`, LE scan |
 | 15 | RTC PDN1 boot flags (recovery, power-off charging, power-on alarm). | [code] AS S5 | Y2Linux about 40 lines each; LK must honour them | Check against LK |
 
+## Second pass: the datasheets
+[DS-DATASHEET-SWEEP.md](DS-DATASHEET-SWEEP.md) checks chip features that even stock doesn't use. It covers:
+- the backlight current;
+- a 6.5 V hardware input cutoff;
+- the OCA72559 amp tuning;
+- the SD card-detect interrupt;
+- CLKOUT and FM;
+- the board pin map, DRAM, and the missing battery NTC.
+
+It also corrects #5 below: the charger's pass transistor is outside the PMIC.
+
 ## Corrections to what the repos assume today
 - The wheel chip is an **SPT511x** (8051), not an APT32F. "APT32F" is the stock driver name. [code + comm]
 - **reg6 is not a firmware version.** Both firmwares write 0x01 and rewrite it on every scan. Stock's reg6 = 0x55

@@ -1,0 +1,170 @@
+pin	lk_mode	lk_function	dir	pull	dout	reset_pull(fig)	other_modes	stock_user	y2linux_user	class
+0	0	GPIO0	in	up	-	PD	1:PWM1,2:DPI_D4,5:CONN_DSP_JDO,6:DSPJTD			CANDIDATE: input pull-up, no user
+1	0	GPIO1	in	down	-	PD	1:PWM2,2:DPI_D5,3:MD_EINT1,4:TDD_TDO,5:CONN_MCU_TDO			unused (DWS input pull-down)
+2	0	GPIO2	in	up	-	PD	1:CLKM0,2:DPI_D6,3:MD_EINT2,5:CONN_MCU_DBGACK_N,6:KCOL4			CANDIDATE: input pull-up, no user
+3	0	GPIO3	in	up	-	PD	1:CLKM1,2:DPI_D7,3:SPI_MI,4:MD_EINT3,5:CONN_MCU_DBGI_N,6:KCOL5	msdc1 card-detect EINT3, active low (msdc_enable_cd_irq; msdc1_hw flags 0x3e3 CD_PIN_EN, cd_level 0)		CANDIDATE: SD card detect (Y2Linux polls)
+4	0	GPIO4	out	none	0	PD	1:CLKM2,2:DPI_D8,3:SPI_MO,4:TDD_TCK,5:CONN_MCU_TCK0,6:CONN_MCU_AICE_JCKC			CANDIDATE: output low, no user
+5	0	GPIO5	in	down	-	PD	1:UCTS2,2:DPI_D9,3:SPI_CS,4:TDD_TDI,5:CONN_MCU_TDI,6:KCOL6			unused (DWS input pull-down)
+6	0	GPIO6	in	up	-	PD	1:URTS2,2:DPI_D10,3:SPI_CK,4:TDD_TRSTN,5:CONN_MCU_TRST_B,6:KCOL7	button EINT6 (tpd_probe, kpd_1key)	gpio-keys-polled	used
+7	0	GPIO7	in	up	-	PD	1:UCTS3,2:DPI_D11,3:SDA1,4:TDD_TMS,5:CONN_MCU_TMS,6:CONN_MCU_AICE_JMSC	button EINT7 (tpd_probe, kpd_2key)	gpio-keys-polled	used
+8	0	GPIO8	out	none	0	PD	1:URTS3,2:CLKM3,3:SCL1,4:NLD9,5:MD_EINT1	AW87559 enable (aw87559_on/off, Speaker_Init)	amp enable-gpios	used
+9	0	GPIO9	in	up	-	PD	1:CLKM4,2:SDA2,3:EXT_FRAME_SYNC,4:NWEB,5:MD_EINT2	button EINT9 (tpd_probe, kpd_3key)	gpio-keys-polled	used
+10	0	GPIO10	in	up	-	PD	1:CLKM5,2:SCL2,3:EXT_FRAME_SYNC,4:NCEB0,5:MD_EINT3	button EINT10 (tpd_probe, kpd_4key)	gpio-keys-polled	used
+11	0	GPIO11	out	none	0	PD	1:CLKM4,2:PWM2,3:KROW3,4:NLD12			CANDIDATE: output low, no user
+12	0	GPIO12	out	none	0	PD	1:CLKM5,2:PWM0,3:KCOL3,4:NLD13			CANDIDATE: output low, no user
+13	0	GPIO13	out	none	0	PD	2:GPS_FRAME_SYNC,4:MD_EINT1			CANDIDATE: output low, no user (mode2 GPS_FRAME_SYNC; GPS dead)
+14	0	GPIO14	out	none	1	PD	2:DAC_DAT_OUT,3:ANT_SEL3,4:MD_EINT2,5:CONN_MCU_DBGACK_N			CANDIDATE: output HIGH, no user
+15	0	GPIO15	out	none	1	PD	2:DAC_WS,3:ANT_SEL4,4:MD_EINT3,5:CONN_MCU_DBGI_N	CS43131 rail switch (cs43131_on/power_down)	regulator dac15	used
+16	0	GPIO16	in	up	-	PD	2:DAC_CK,3:ANT_SEL5,4:NLD15,5:CONN_MCU_TRST_B	CS43131 HP detect EINT16 (cs43131_hp_eint_register)		used
+17	4	IDDIG	in	up	-	PD	1:UCTS0,2:BSI_B_CLK,3:CLKM0	USB OTG ID, mode 4 IDDIG, EINT17 (mt_usb_otg_init)		known: OTG ID (usb-audio work)
+18	0	GPIO18	out	none	0	PD	1:URTS0,2:BSI_B_DATA0,3:I2SOUT_LRCK,4:DRV_VBUS	CS43131 rail switch	regulator dac18	used
+19	0	GPIO19	out	none	1	PD	1:UCTS1,2:BSI_B_EN,3:I2SOUT_BCK,4:CLKM1			CANDIDATE: output HIGH, no user
+20	0	GPIO20	out	none	1	PD	1:URTS1,2:PCM_TX,3:I2SOUT_DATA_OUT,4:CLKM2	CS43131 rail switch	regulator dac20	used
+21	1	PWRAP_SPIDO	out	none	0	PD	2:PWRAP_SPIDI	PWRAP SPI (PMIC)	pwrap (LK mux kept)	used
+22	1	PWRAP_SPIDI	out	none	0	PD	2:PWRAP_SPIDO	PWRAP SPI (PMIC)	pwrap (LK mux kept)	used
+23	1	PWRAP_SPICK_I	out	none	0	PD		PWRAP SPI (PMIC)	pwrap (LK mux kept)	used
+24	1	PWRAP_SPICS_B_I	out	none	1	PU		PWRAP SPI (PMIC)	pwrap (LK mux kept)	used
+25	0	GPIO25	in	down	-	PD		MT6323 IRQ EINT25 (PMIC_EINT_SETTING)	pmic-irq EINT	unused (DWS input pull-down)
+26	1	AUD_CLK	out	none	0	PD	2:ADC_CK	MT6323 audio link (template)		PMIC audio link (template; MT6323 codec unused)
+27	1	AUD_MISO	in	down	-	PD	2:ADC_DAT_IN,3:AUD_MOSI	MT6323 audio link (template)		PMIC audio link (template)
+28	1	AUD_MOSI	out	none	0	PD	2:ADC_WS,3:AUD_MISO	MT6323 audio link (template)		PMIC audio link (template)
+29	1	MD1_SIM1_SCLK	out	none	0	PD	2:MD1_SIM2_SCLK	SIM (set_sim_gpio), leftover		leftover: phone template (modem/SIM/camera)
+30	0	GPIO30	in	none	-	PD	1:MD1_SIM1_SRST,2:MD1_SIM2_SRST,3:PWM3	SIM alt (set_sim_gpio), leftover		check: input, no pull, no user
+31	1	MD1_SIM1_SDAT	in	up	-	PU	2:MD1_SIM2_SDAT	SIM (set_sim_gpio), leftover		leftover: phone template (modem/SIM/camera)
+32	1	MD1_SIM2_SCLK	out	none	0	PD	2:MD1_SIM1_SCLK	SIM (set_sim_gpio), leftover		leftover: phone template (modem/SIM/camera)
+33	1	MD1_SIM2_SRST	out	none	0	PD	2:MD1_SIM1_SRST,3:PWM4	SIM, leftover		leftover: phone template (modem/SIM/camera)
+34	1	MD1_SIM2_SDAT	in	up	-	PU	2:MD1_SIM1_SDAT	SIM (set_sim_gpio), leftover		leftover: phone template (modem/SIM/camera)
+35	1	RTC32K_CK	in	down	-	PD		32 kHz from PMIC	SPM/RGU/PMIC (LK mux kept)	used
+36	1	WATCHDOG	out	none	0	PD		RGU reset output to PMIC	SPM/RGU/PMIC (LK mux kept)	used
+37	1	SRCLKENA	out	none	1	PU		26 MHz clock request (hal_rtc_bbpu_pwdn drives low)	SPM/RGU/PMIC (LK mux kept)	used
+38	1	SRCLKENAI	in	down	-	PD		clock request in	SPM/RGU/PMIC (LK mux kept)	used
+39	0	GPIO39	out	none	0	PD	1:URXD2,2:DPI_HSYNC,3:UTXD2,4:MD_URXD,5:SRCCLKENAI2,6:KROW4			CANDIDATE: output low, no user
+40	0	GPIO40	in	down	-	PD	1:UTXD2,2:DPI_VSYNC,3:URXD2,4:MD_UTXD,5:TDD_TXD,6:KROW5			unused (DWS input pull-down)
+41	0	GPIO41	in	down	-	PD	1:URXD3,2:DPI_CK,3:UTXD3,4:UCTS2,5:PWM3,6:KROW6			unused (DWS input pull-down)
+42	0	GPIO42	in	down	-	PD	1:UTXD3,2:DPI_DE,3:URXD3,4:URTS2,5:PWM4,6:KROW7			unused (DWS input pull-down)
+43	4	I2SOUT_BCK	in	none	-	PD	1:PCM_CLK0,2:DPI_D0,3:I2SIN1_BCK0,5:CONN_DSP_JCK,6:DSPJTCK	I2S BCK to CS43131	i2s-lk (LK mux kept)	used
+44	4	I2SOUT_LRCK	in	none	-	PD	1:PCM_SYNC,2:DPI_D1,3:I2SIN1_LRCK,5:CONN_DSP_JINTP	I2S LRCK to CS43131	i2s-lk (LK mux kept)	used
+45	3	I2SIN1_DATA_IN	in	none	-	PD	1:PCM_RX,2:DPI_D2,4:PCM_TX,5:CONN_DSP_JDI			CANDIDATE: I2S data-in muxed, no source known (CS43131 has no SDOUT)
+46	3	I2SOUT_DATA_OUT	in	none	-	PD	1:PCM_TX,2:DPI_D3,4:PCM_RX,5:CONN_DSP_JMS,6:DSPJTMS	I2S data to CS43131	i2s-lk (LK mux kept)	used
+47	0	GPIO47	in	down	-	PD	1:ANT_SEL0,2:PWM0,3:CONN_MCU_DBGACK_N			unused (DWS input pull-down)
+48	0	GPIO48	in	down	-	PD	1:ANT_SEL1,2:PWM1,3:CONN_MCU_DBGI_N			unused (DWS input pull-down)
+49	0	GPIO49	in	down	-	PD	1:ANT_SEL2,2:PWM2,3:CONN_MCU_TRST_B			unused (DWS input pull-down)
+50	1	BPI_BUS0	out	none	0	PD				leftover: phone template (modem/SIM/camera)
+51	1	BPI_BUS1	out	none	0	PD				leftover: phone template (modem/SIM/camera)
+52	1	BPI_BUS2	out	none	0	PD				leftover: phone template (modem/SIM/camera)
+53	1	BPI_BUS3	out	none	0	PD				leftover: phone template (modem/SIM/camera)
+54	0	GPIO54	in	up	-	PD	1:BPI_BUS4	OK button EINT54 (tpd_probe, kpd_okkey)	gpio-keys-polled	used
+55	0	GPIO55	in	up	-	PD	1:BPI_BUS5	wheel EINT55 (tpd_probe)	wheel-irq EINT	used
+56	0	GPIO56	out	none	0	PD	1:BPI_BUS6,2:CLKM0	wheel reset (tpd_suspend/resume)	wheel reset-gpios	used
+57	0	GPIO57	in	down	-	PD	1:BPI_BUS14,2:CLKM1			unused (DWS input pull-down)
+58	0	GPIO58	in	down	-	PD	1:BPI_BUS15,2:WB_PA_EN			unused (DWS input pull-down)
+59	1	BPI_BUS7	out	none	0	PD				leftover: phone template (modem/SIM/camera)
+60	1	BPI_BUS8	out	none	0	PD				leftover: phone template (modem/SIM/camera)
+61	0	GPIO61	in	down	-	PD	1:BPI_BUS9			unused (DWS input pull-down)
+62	1	BPI_BUS10	out	none	0	PD				leftover: phone template (modem/SIM/camera)
+63	1	BPI_BUS11	out	none	0	PD	2:WB_PA_EN			leftover: phone template (modem/SIM/camera)
+64	0	GPIO64	in	down	-	PD	1:BPI_BUS12,2:BSI_C_CLK			unused (DWS input pull-down)
+65	0	GPIO65	in	down	-	PD	1:BPI_BUS13,2:BSI_C_DATA0			unused (DWS input pull-down)
+66	1	BSI_A_EN	out	none	0	PD				leftover: phone template (modem/SIM/camera)
+67	1	BSI_A_CLK	out	none	0	PD				leftover: phone template (modem/SIM/camera)
+68	1	BSI_A_DATA0	in	down	-	PD				leftover: phone template (modem/SIM/camera)
+69	1	BSI_A_DATA1	in	down	-	PD				leftover: phone template (modem/SIM/camera)
+70	1	BSI_A_DATA2	in	down	-	PD				leftover: phone template (modem/SIM/camera)
+71	1	TXBPI	in	down	-	PD				leftover: phone template (modem/SIM/camera)
+72	1	VM0	out	none	0	PD	2:CLKM2			leftover: phone template (modem/SIM/camera)
+73	1	VM1	out	none	0	PD	2:CLKM3			leftover: phone template (modem/SIM/camera)
+74	1	KROW0	out	none	0	PD		keypad row 0 (vol keys)	keypad KP_MEM bit0/1 (LK mux kept)	used
+75	1	KCOL0	in	up	-	PU		keypad col 0 (Vol-)	keypad KP_MEM bit0/1 (LK mux kept)	used
+76	1	JTMS	out	none	0	PU	2:CONN_MCU_TMS			template?: JTAG muxed
+77	1	JTCK	in	up	-	PU	2:CONN_MCU_TCK1			template?: JTAG muxed
+78	1	JTDI	in	up	-	PU	2:CONN_MCU_TDI			template?: JTAG muxed
+79	1	JTDO	out	none	0	PU	2:CONN_MCU_TDO			template?: JTAG muxed
+80	0	GPIO80	in	down	-	PD	1:SPI_CS,3:I2SIN1_DATA_IN			unused (DWS input pull-down)
+81	0	GPIO81	in	down	-	PD	1:SPI_CK,3:I2SIN1_LRCK			unused (DWS input pull-down)
+82	0	GPIO82	in	down	-	PD	1:SPI_MI,2:SPI_MO,3:I2SIN1_BCK1			unused (DWS input pull-down)
+83	0	GPIO83	in	down	-	PD	1:SPI_MO,2:SPI_MI			unused (DWS input pull-down)
+84	1	SDA0	in	up	-	PU		I2C0 SDA (wheel)	i2c0	used
+85	1	SCL0	in	up	-	PU		I2C0 SCL (wheel)	i2c0	used
+86	1	SDA1	in	up	-	PU		I2C1 SDA (DAC, amp)	i2c1	used
+87	1	SCL1	in	up	-	PU		I2C1 SCL (DAC, amp)	i2c1	used
+88	1	SDA2	in	up	-	PU	2:PWM1			template?: I2C2 muxed + pull-up, no stock device
+89	1	SCL2	in	up	-	PU	2:PWM2			template?: I2C2 muxed + pull-up, no stock device
+90	1	DISP_PWM	out	none	0	PD	2:PWM1			template?: DISP_PWM muxed, backlight is ISINK
+91	1	WB_RSTB	out	none	1	PD		CONSYS/MT6627 interface	connectivity (LK mux kept)	used
+92	1	KROW1	out	none	0	PD	2:IDDIG			template?: keypad row 1 muxed, no key mapped
+93	0	GPIO93	in	none	-	PD	1:KROW2,2:DRV_VBUS	USB DRV_VBUS as GPIO (mt_usb_init_drvvbus/set_vbus)		known: OTG VBUS drive (usb-audio work)
+94	1	F2W_DATA	in	down	-	PD		CONSYS/MT6627 interface	connectivity (LK mux kept)	used
+95	1	F2W_CK	in	down	-	PD		CONSYS/MT6627 interface	connectivity (LK mux kept)	used
+96	1	WB_SCLK	out	none	0	PD		CONSYS/MT6627 interface	connectivity (LK mux kept)	used
+97	1	WB_SDATA	in	down	-	PD		CONSYS/MT6627 interface	connectivity (LK mux kept)	used
+98	1	WB_SEN	out	none	0	PD		CONSYS/MT6627 interface	connectivity (LK mux kept)	used
+99	1	WB_CRTL0	in	down	-	PD	2:DFD_NTRST_XI	CONSYS/MT6627 interface	connectivity (LK mux kept)	used
+100	1	WB_CRTL1	in	down	-	PD	2:DFD_TMS_XI	CONSYS/MT6627 interface	connectivity (LK mux kept)	used
+101	1	WB_CRTL2	in	down	-	PD	2:DFD_TCK_XI	CONSYS/MT6627 interface	connectivity (LK mux kept)	used
+102	1	WB_CRTL3	in	down	-	PD	2:DFD_TDI_XI	CONSYS/MT6627 interface	connectivity (LK mux kept)	used
+103	1	WB_CRTL4	in	down	-	PD	2:DFD_TDO	CONSYS/MT6627 interface	connectivity (LK mux kept)	used
+104	1	WB_CRTL5	in	down	-	PD		CONSYS/MT6627 interface	connectivity (LK mux kept)	used
+105	0	GPIO105	in	down	-	PD	1:I2SIN1_DATA_IN,2:PCM_RX,3:I2SOUT_DATA_OUT,4:DAC_DAT_OUT,5:PWM0			unused (DWS input pull-down)
+106	0	GPIO106	in	down	-	PD	1:I2SIN1_LRCK,2:PCM_SYNC,3:I2SOUT_LRCK,4:DAC_WS,5:PWM3			unused (DWS input pull-down)
+107	0	GPIO107	in	down	-	PD	1:I2SIN1_BCK2,2:PCM_CLK1,3:I2SOUT_BCK,4:DAC_CK,5:PWM4			unused (DWS input pull-down)
+108	1	URXD0	in	up	-	PU	2:UTXD0,3:MD_URXD	UART0 RX console (mtk_uart_switch_*)	uart0-rx (sleep switch)	used
+109	1	UTXD0	out	none	1	PU	2:URXD0,3:MD_UTXD,4:TDD_TXD	UART0 TX console	UART0 TX (LK mux kept)	used
+110	0	GPIO110	in	none	-	PD	1:URXD1,2:UTXD1,3:MD_URXD			unused: input, no pull (URXD1 alt)
+111	3	MD_UTXD	out	none	1	PD	1:UTXD1,2:URXD1,4:TDD_TXD	UART TX switch (mtk_uart_switch_to_tx)		leftover: modem UART TX
+112	1	LCM_RST	out	none	1	PD		LCM reset	lcm-reset	used
+113	1	DSI_TE	in	down	-	PD				template?: DSI_TE muxed (video-mode panel)
+114	0	GPIO114	out	none	0	PD	1:MSDC2_CMD,2:SDA1,4:NLD6	camera VCAMA_LDO_EN (VCAMA_LDO_EN_fuc), leftover		leftover: phone template (modem/SIM/camera)
+115	0	GPIO115	in	down	-	PD	1:MSDC2_CLK,2:SCL1,4:NLD8			unused (DWS input pull-down)
+116	1	MSDC2_DAT0	in	none	-	PD	4:NLD0,5:UTXD0			leftover: MSDC2_DAT0 alone (MSDC2 not wired)
+117	0	GPIO117	in	none	-	PD	1:MSDC2_DAT1,2:ANT_SEL3,3:PWM0,4:NLD1,5:URXD0			check: input, no pull, no user
+118	0	GPIO118	in	down	-	PD	1:MSDC2_DAT2,2:ANT_SEL4,3:SDA2,4:NLD2,5:UTXD1			unused (DWS input pull-down)
+119	0	GPIO119	out	none	0	PD	1:MSDC2_DAT3,2:ANT_SEL5,3:SCL2,4:NLD3,5:URXD1	camera power (kdCISModulePowerOn), leftover		leftover: phone template (modem/SIM/camera)
+120	0	GPIO120	in	down	-	PD	1:CMDAT0,2:CMCSD0			unused (DWS input pull-down)
+121	0	GPIO121	in	down	-	PD	1:CMDAT1,2:CMCSD1			unused (DWS input pull-down)
+122	1	CMMCLK	out	none	0	PD				leftover: phone template (modem/SIM/camera)
+123	1	CMPCLK	out	none	0	PD	2:CMCSK			leftover: phone template (modem/SIM/camera)
+124	1	MSDC1_CMD	in	none	-	PU		MSDC1 microSD	msdc1 (broken-cd polling)	used
+125	1	MSDC1_CLK	out	none	0	PD		MSDC1 microSD	msdc1	used
+126	1	MSDC1_DAT0	in	none	-	PU		MSDC1 microSD	msdc1	used
+127	1	MSDC1_DAT1	in	none	-	PU		MSDC1 microSD	msdc1	used
+128	1	MSDC1_DAT2	in	none	-	PU		MSDC1 microSD	msdc1	used
+129	1	MSDC1_DAT3	in	none	-	PU		MSDC1 microSD	msdc1	used
+130	1	MSDC0_DAT7	in	none	-	PU	4:NALE	MSDC0 eMMC	MSDC0 (LK mux kept)	used
+131	1	MSDC0_DAT6	in	none	-	PU	4:NCLE	MSDC0 eMMC	MSDC0 (LK mux kept)	used
+132	1	MSDC0_DAT5	in	none	-	PU	4:NLD4	MSDC0 eMMC	MSDC0 (LK mux kept)	used
+133	1	MSDC0_DAT4	in	none	-	PU	4:NLD5	MSDC0 eMMC	MSDC0 (LK mux kept)	used
+134	1	MSDC0_RSTB	out	none	1	PU	4:NLD10	MSDC0 eMMC	MSDC0 (LK mux kept)	used
+135	1	MSDC0_CMD	in	none	-	PU	4:NRNB	MSDC0 eMMC	MSDC0 (LK mux kept)	used
+136	1	MSDC0_CLK	out	none	0	PD	4:NREB	MSDC0 eMMC	MSDC0 (LK mux kept)	used
+137	1	MSDC0_DAT3	in	none	-	PU	4:NLD7	MSDC0 eMMC	MSDC0 (LK mux kept)	used
+138	1	MSDC0_DAT2	in	none	-	PU	4:NLD14	MSDC0 eMMC	MSDC0 (LK mux kept)	used
+139	1	MSDC0_DAT1	in	none	-	PU	4:NLD11	MSDC0 eMMC	MSDC0 (LK mux kept)	used
+140	1	MSDC0_DAT0	in	none	-	PU	4:WATCHDOG	MSDC0 eMMC	MSDC0 (LK mux kept)	used
+141	2	CMVSYNC	in	none	-	--	1:RDP0_A			leftover: phone template (modem/SIM/camera)
+142	2	CMHSYNC	in	none	-	--	1:RDN0_A			leftover: phone template (modem/SIM/camera)
+143	2	CMDAT3	in	none	-	--	1:RDP1_A,3:CMCSD3			leftover: phone template (modem/SIM/camera)
+144	2	CMDAT2	in	none	-	--	1:RDN1_A,3:CMCSD2			leftover: phone template (modem/SIM/camera)
+145	2	CMDAT7	in	none	-	--	1:RCP_A			leftover: phone template (modem/SIM/camera)
+146	2	CMDAT6	in	none	-	--	1:RCN_A			leftover: phone template (modem/SIM/camera)
+147	1	RDP0	in	none	-	--				leftover: phone template (modem/SIM/camera)
+148	1	RDN0	in	none	-	--				leftover: phone template (modem/SIM/camera)
+149	1	RDP1	in	none	-	--				leftover: phone template (modem/SIM/camera)
+150	1	RDN1	in	none	-	--				leftover: phone template (modem/SIM/camera)
+151	1	RCP	in	none	-	--				leftover: phone template (modem/SIM/camera)
+152	1	RCN	in	none	-	--				leftover: phone template (modem/SIM/camera)
+153	2	CMDAT9	in	none	-	--	1:RDP2			leftover: phone template (modem/SIM/camera)
+154	2	CMDAT8	in	none	-	--	1:RDN2			leftover: phone template (modem/SIM/camera)
+155	2	CMDAT5	in	none	-	--	1:RDP3			leftover: phone template (modem/SIM/camera)
+156	2	CMDAT4	in	none	-	--	1:RDN3			leftover: phone template (modem/SIM/camera)
+157	1	TDP0	in	none	-	--		DSI TX lanes 0/1 + clock (panel)	DSI (LK mux kept)	used
+158	1	TDN0	in	none	-	--		DSI TX lanes 0/1 + clock (panel)	DSI (LK mux kept)	used
+159	1	TDP1	in	none	-	--		DSI TX lanes 0/1 + clock (panel)	DSI (LK mux kept)	used
+160	1	TDN1	in	none	-	--		DSI TX lanes 0/1 + clock (panel)	DSI (LK mux kept)	used
+161	1	TCP	in	none	-	--		DSI TX lanes 0/1 + clock (panel)	DSI (LK mux kept)	used
+162	1	TCN	in	none	-	--		DSI TX lanes 0/1 + clock (panel)	DSI (LK mux kept)	used
+163	0	GPIO163	in	down	-	--	1:TDP2			unused (DWS input pull-down)
+164	0	GPIO164	in	down	-	--	1:TDN2			unused (DWS input pull-down)
+165	0	GPIO165	in	down	-	--	1:TDP3			unused (DWS input pull-down)
+166	0	GPIO166	in	down	-	--	1:TDN3			unused (DWS input pull-down)
+167	1	KCOL1	in	up	-	PD		keypad col 1 (Vol+) [inf]	keypad KP_MEM bit0/1 (LK mux kept)	used
+168	1	KCOL2	in	up	-	PD				template?: keypad col 2 muxed, no key mapped

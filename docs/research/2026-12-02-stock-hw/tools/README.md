@@ -16,6 +16,15 @@ Small offline readers used for these notes. Python 3 standard library, except `d
 | `ext4cat.py` | Read-only ext4 reader (sparse images too), for files in `system.img` |
 | `cpiogrep.py` | Lists or greps a gzip'd cpio ramdisk |
 | `elfsym.py`, `dexcallers.py`, `dexmeth.py` | Symbols in stock `.so` files; callers and method bodies in stock `.dex` files |
+| `lkdis.py`, `lk.sh` | Disassembles stock LK (Thumb-2, position independent, base 0x81E00000) and resolves its pc-relative data references |
+| `lkgpio.py`, `pinmap.py` | Extract the board's GPIO defaults that LK writes at boot, and join them with the MT6582 DCT mode names into `ds-pinmap.tsv` |
+| `lkgpiocalls.py`, `lkpmic.py`, `lkmovw.py`, `lkref.py` | In LK: constant-argument GPIO and PMIC calls, code that builds a given address, references to a string |
+| `pmicjoin.py` | Joins `regcalls.py` output for the stock PMIC accessors into register/mask/shift per caller |
+| `custled.py`, `lcmtab.py` | Dump the stock LED table and the panel init tables |
+| `mtcdec.py` | Decodes the stock thermal `.conf` files |
+| `dspage.sh` | Fetches single page images of the MT6323L datasheet from archive.org |
+
+`lk.sh` and `dspage.sh` expect `S` to point at a work directory holding `venv/`, `tools/` and `dl/<release>/`.
 
 Example, for one release:
 

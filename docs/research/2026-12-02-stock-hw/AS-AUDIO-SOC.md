@@ -222,7 +222,9 @@ Confidence: [stock-code] that ACCDET and the mic paths are unused; [inferred] th
 - Heat (theory, not measured): the charger is linear, so it dissipates (Vbus - I*0.2 ohm - Vbat)*I
   (charging-current-policy.md, "Thermal reality of a linear charger", which assumes 5.0 V because VBUS is not read).
   At 6.9 V, just under the 7 V hardware cutoff, that is about 2.7x the heat: 1.94 W instead of 0.71 W at 650 mA, and
-  1.36 W instead of 0.51 W at 450 mA after the 60 C step. Only the PMIC die temperature limits it; no pack temperature
+  1.36 W instead of 0.51 W at 450 mA after the 60 C step. Correction (second pass, DS-PMIC.md): the pass element
+  is external (BJT + N-MOSFET from the VDRV ball, MT6323 design notice), so this heat is made in that transistor and
+  the PMIC die only follows it, after a lag. Only the PMIC die temperature limits it; no pack temperature
   is read (stock's is a constant 25 C). Stock's 6.5 V stop guards this band; USB allows at most 5.25 V, so it takes
   a broken charger.
 - Work:

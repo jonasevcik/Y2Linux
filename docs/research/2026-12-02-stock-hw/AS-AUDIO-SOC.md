@@ -219,6 +219,12 @@ Confidence: [stock-code] that ACCDET and the mic paths are unused; [inferred] th
 - `mt_battery_GetBatteryData@c03a06d8` reads it every BAT_thread tick.
 - `mt_battery_notify_check@c03a08a4` raises "Charger over voltage" and stops charging above 0x1964 = 6500 mV.
 - Y2Linux reads no VCDT (charging-current-policy.md:83, m4-charging.md:55).
+- Heat (theory, not measured): the charger is linear, so it dissipates (Vbus - I*0.2 ohm - Vbat)*I
+  (charging-current-policy.md, "Thermal reality of a linear charger", which assumes 5.0 V because VBUS is not read).
+  At 6.9 V, just under the 7 V hardware cutoff, that is about 2.7x the heat: 1.94 W instead of 0.71 W at 650 mA, and
+  1.36 W instead of 0.51 W at 450 mA after the 60 C step. Only the PMIC die temperature limits it; no pack temperature
+  is read (stock's is a constant 25 C). Stock's 6.5 V stop guards this band; USB allows at most 5.25 V, so it takes
+  a broken charger.
 - Work:
   - Add channel 4 to the mt6323-auxadc IIO driver with a scale of 369/39 (check against a USB meter).
   - Report it as the USB supply's voltage_now.

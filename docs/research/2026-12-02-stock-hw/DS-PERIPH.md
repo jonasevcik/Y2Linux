@@ -94,6 +94,16 @@ two datasheets:
 | Over-current / short protection | §4.3.3 p.36, Table 3-18 (limiter 120–160 mA) | built in | — | — | no interrupt or status bit exists (§7.6), so nothing to read | [ds] |
 | Alternate HP path (HPIN, 625 µW) | Table 3-19 case 4 | UNKNOWN (HPIN wiring) | never HP_IN_EN | No | — | [ds] |
 | VP vs the DT's VGP2 1.8 V | Table 3-1: VP ≥ 3.0 V (HV_EN=0), ≥ 3.3 V (HV_EN=1); §4.3 p.33 | DT says `VP-supply = <&vgp2>`, but working 1.41/1.73 Vrms levels with HV_EN=1 need VP > 3.3 V, so VP is battery/VSYS | — | — | HP_DETECT/INT/RESET (VP domain) stay powered from the battery. Below about 3.3 V the Medium/High levels (HV_EN=1) are out of spec, so the datasheet-correct behaviour is a low-battery fallback to HV_EN=0 | [ds][repo]; wiring [inf] |
+| **Programmable filter**: 1 first-order and 3 second-order IIR stages (a 7th-order filter), Q1.17 coefficients as LSB, MSB and sign bytes | §4.14 p.62; §7.5.7–7.5.9 p.130 (0x9000A stage enables, 0x9000B coefficient source, 0x9000C–0x90041 coefficients) | WIRED (inside the DAC, I2C) | never (no write in 0x9000A–0x90041, AS A1) | never (not in 0030 or mainline cs43130) | runs inside the DAC at the input rate, after the 16-bit link. It could hold the fixed "player correction" of HEADPHONE-OUTPUT.md's measurement plan, or take up to 3 of the equalizer's biquads out of the 16-bit stream, so a boosting profile needs less preamp. It can be programmed only with PDN_HP set, and must be off for the load measurement and WBF. Unknown: where it sits against the volume and how much headroom it has inside (the §4.2.1 figure doesn't place it), and whether Q1.17 is precise enough for bass shelves at 44.1 kHz. A kernel change, so after 1.0; prove it with an analog measurement first | [ds][stock-code][repo] |
+| **2 Vrms full scale** (+1dB_EN, 0x80000 bit 0) | §7.5.1 p.127 | WIRED | never (writes 0x10 and 0x30) | never (the levels write 0x10/0x20/0x30) | a level above High for headphones of 600 Ω or more. Works only with OUT_FS=11 and HV_EN=1 (VP > 3.3 V). A new setting, so after 1.0; niche | [ds][stock-code][repo] |
+| **De-emphasis** (DEEMP_ON, 0x90000 bit 0; 44.1 kHz only) | §7.5.2 p.128; Table 3-9 note 9 | WIRED | off (0x90000=0x02) | the kernel offers mainline's ALSA control `PCM De-emphasis Filter` (0030:768); Reborn never sets it | correct playback of CD rips made with pre-emphasis (a cue-sheet flag). 44.1 kHz is the only wired rate now, so it would work. FFmpeg's `aemphasis` does the same in software for every output, so the DAC isn't needed | [ds][repo] |
+| Channel swap, copy and invert (PCM_PATH_CTL_2 0x90004) | §4.2.1 p.31; §7.5.6 p.129 | WIRED | speaker 0x05, headphones 0x00 | the same (0030:633-637) | the speaker's mono differential already uses it. COPY_CHAN copies left over right; it isn't a mono mix, so a mono setting for one-ear listening still needs a software sum | [ds][repo] |
+| Class H adapt-to-signal (ADPT_PWR=111) | §4.3.1 p.33; §7.5.10 p.131 | WIRED | never writes CLASS_H; the reset value 0x1E keeps 111 | 0x1C and 0x1E keep 111 | already used | [ds][repo] |
+| Soft-ramped volume (PCM_SZC=10, about 1 dB/ms) | §4.2.1 p.31; §7.5.5 p.129 | WIRED | default | default (mainline's 0xA8); volume and balance live in the DAC Master since Y2Reborn #207 | already used | [ds][repo] |
+| HV_EN against the load | §4.3 p.33; §7.5.10 bit 1; Table 3-5 | — | never writes CLASS_H (0x1E: HV_EN on) | Medium and High set HV_EN on, following mainline's `hv_seq` (0030:614-617) | the datasheet text supports HV_EN=1 only for loads of 600 Ω or more. Mainline (written by Cirrus) turns it on above a measured 50 Ω and uses 1.73 Vrms above 120 Ω. Table 3-5 characterises OUT_FS=10 (Medium's 1.41 Vrms) with HV_EN=0, so Medium would be in spec at any load and battery level with HV_EN off; High has no HV_EN=0 form. The suspected ≈100 Ω in series with the jack (HEADPHONE-OUTPUT.md) raises the load the chip sees. A question for a measurement, not a known fault | [ds][repo] |
+
+The rows from "Programmable filter" down were added on 2026-12-03, from DS1155F2, mainline cs43130 (Linux 6.18) and
+Y2Linux `upstream/main` 42c8a819 (the `0030:` line numbers are in that revision's patch file). Nothing ran on a player.
 
 ## 5. eMMC (Samsung FNX2MB / FN62MB, EXT_CSD card type 0x57)
 
@@ -126,6 +136,9 @@ two datasheets:
 9. **eMMC wear in Settings and health** (life_time/pre_eol_info are already read). About 30 lines in Reborn plus a
    platform health rule.
 10. **Idle jack detection** (EINT16 + HPDETECT standby, ≈0.6 mW). Medium size, Y2Linux 0030 + DT; after 1.0.
+11. **CS43131 programmable filter** for a fixed player correction or part of the equalizer, after the 16-bit link.
+    Y2Linux 0030 (coefficient upload while PDN_HP is set) plus Reborn; after 1.0, and only after an analog measurement
+    shows the headroom and precision are good enough (added 2026-12-03).
 
 ## On-player checks (read-only first)
 
@@ -166,6 +179,8 @@ Not read-only (test builds; ask first):
 - FM transmit: MT6627 has no TX path (RX-only pins, NULL TX op).
 - Wi-Fi 5 GHz: single-band chip. HT40 and WoWLAN: no gain for a music player.
 - CS43131 short/over-current interrupts: none exist (limiter only). HPIN alternate path: wiring unknown.
+- CS43131 native DSD, rates above 48 kHz, wideband flatness (192 kHz only) and PCM/DSD alert mixing (needs DSD): the
+  MT6582 I2S stops at 48 kHz, DoP needs 176.4 kHz frames, and the DSD pins' wiring is unknown (AS A1 (c)).
 - AW87559 battery saving: adaptive boost is already on, and the 1.0 W guard keeps VBST ≤ 7 V.
 - Amp fault readback: no status register on either chip.
 - eMMC HS400 (no data strobe), FFU, sanitize/secure erase, RPMB: absent or refused by policy.

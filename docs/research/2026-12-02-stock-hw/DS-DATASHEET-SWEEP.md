@@ -74,6 +74,10 @@ After 1.0, or larger:
   would leave a ramoops record. Small, debug value.
 - **Plug detection while idle.** The CS43131 standby detector costs about 0.6 mW, so a plug-in is seen while the codec
   is down. Medium.
+- **CS43131 programmable filter** (added 2026-12-03). One first-order and three second-order stages run inside the
+  DAC, after the 16-bit link. Neither stock nor Y2Linux programs them. They could hold a fixed player correction or
+  part of the equalizer. Whether they have the headroom and precision for that needs an analog measurement. Y2Linux
+  0030 plus Reborn (DS-PERIPH §4).
 - **eMMC wear in Settings or the health report.** `life_time` and `pre_eol_info` are already collected
   (`facts.rs:281`). About 30 lines in Reborn.
 - **Small ones:**
@@ -81,7 +85,10 @@ After 1.0, or larger:
   - FM forced mono (stock has it) and the 76–108 MHz band;
   - the MT6627 temperature over WMT (stock reads it);
   - RTC drift trim (RTC_CALI 0x803A);
-  - ISINK breathing for a fade.
+  - ISINK breathing for a fade;
+  - a CS43131 2 Vrms level (+1dB_EN) for headphones of 600 Ω or more, and its de-emphasis for CD rips made with
+    pre-emphasis (44.1 kHz only; the kernel already offers the control, and FFmpeg can do it in software). Both added
+    2026-12-03.
 
 ## Not worth it, or not possible
 - **Battery-care charge limit.** The PMIC offers 4.00 and 4.10 V charge targets (CHR_CON3), but "stop charging at 80
@@ -100,6 +107,11 @@ After 1.0, or larger:
 - **No charger die-temperature foldback in silicon:** only a 125 °C interrupt and a 150 °C power-down.
 - **CS43131 VP:** the DT models VP on VGP2 at 1.8 V, but the datasheet needs VP ≥ 3.0 V (≥ 3.3 V for HV_EN). VP is
   probably the battery [inf]. That's a DT-model correction, and it only matters below about 3.3 V.
+  - The datasheet also supports HV_EN=1 only for loads of 600 Ω or more, while Medium and High turn it on for any
+    load, as mainline's table does above 50 Ω. Medium's 1.41 Vrms is characterised with HV_EN=0 too (Table 3-5).
+    A question for a measurement, not a known fault (DS-PERIPH §4, added 2026-12-03).
+- **CS43131 channel copy as a mono setting:** COPY_CHAN copies left over right, so it drops the right channel. Mono
+  for one-ear listening needs a software sum.
 
 ## On-player checks, in order (read-only first)
 1. PMIC backlight registers (DS-PMIC check 1). This decides whether #1 is a fix.

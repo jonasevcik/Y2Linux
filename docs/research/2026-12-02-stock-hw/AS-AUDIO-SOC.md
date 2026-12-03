@@ -75,8 +75,10 @@ frame is [MAP23:16, MAP15:8, MAP7:0, ctrl INCR=1, data] per §4.13, so r0 is the
 - The ioctl surface `cs43131_ioctl@c054ca70` (HAL `/dev/cs43131_dac`) offers hw_init, set_freq, on, off,
   voice_volume, set_stereo and set_mono.
 - **Never touched**: DSD 0x7xxxx, XSP 0x40020-29 and 0x6xxxx, HP load 0xExxxx, CLASS_H 0xB0000, PCM_PATH_CTL_1 0x90003,
-  PLL 0x3xxxx, CRYSTAL_SET, PAD_INT_CFG 0x1000D, CLKOUT.
-- Stock therefore never selects a filter, never measures a load and never uses DSD.
+  PLL 0x3xxxx, CRYSTAL_SET, PAD_INT_CFG 0x1000D, CLKOUT, the programmable filter 0x9000A-0x90041.
+- Stock therefore never selects a filter, never measures a load, never programs the filter and never uses DSD.
+- The features that neither stock nor Y2Linux uses (programmable filter, 2 Vrms mode, de-emphasis) are listed in
+  [DS-PERIPH.md §4](DS-PERIPH.md#4-cs43131-leftovers) (added 2026-12-03).
 
 **Already in Y2Linux/Reborn** [repo]
 - The upstream controls `PCM Filter Speed/Phase Compensation/Nonoversample Emulate` are a Reborn setting, "DAC Filter".

@@ -13,6 +13,7 @@
 #define Y2_FM_PATCH_SEG 512
 #define Y2_FM_CQI_MAX 96
 #define Y2_FM_KHZ_MIN 87500
+#define Y2_FM_KHZ_MIN_WIDE 76000 /* the Japanese band, to 108 MHz as well */
 #define Y2_FM_KHZ_MAX 108000
 #define Y2_FM_KHZ_STEP 50
 
@@ -31,6 +32,8 @@ enum {
 
 /* Main registers used by the receive path (mt6627_fm_reg.h). */
 #define Y2_FM_REG_CHIP_ID 0x62
+#define Y2_FM_REG_STEREO 0x75
+#define Y2_FM_FORCE_MONO 0x0008
 #define Y2_FM_REG_CHANNEL 0x65
 #define Y2_FM_REG_RSSI 0x6c
 #define Y2_FM_REG_INTR 0x69
@@ -233,9 +236,9 @@ static inline unsigned y2_fm_soft_mute_tune_pkt(struct y2_fm_pkt *p, unsigned fr
 }
 
 /* Frequencies: the chip works in 10 kHz units (8750 = 87.50 MHz). */
-static inline int y2_fm_khz_valid(unsigned khz)
+static inline int y2_fm_khz_valid(unsigned khz, unsigned low)
 {
-	return khz >= Y2_FM_KHZ_MIN && khz <= Y2_FM_KHZ_MAX && !(khz % Y2_FM_KHZ_STEP);
+	return khz >= low && khz <= Y2_FM_KHZ_MAX && !(khz % Y2_FM_KHZ_STEP);
 }
 static inline unsigned y2_fm_unit(unsigned khz) { return khz / 10; }
 static inline unsigned y2_fm_channel_reg(unsigned unit) { return (unit - 6400) * 2 / 10; }

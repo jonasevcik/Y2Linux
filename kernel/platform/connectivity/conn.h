@@ -113,6 +113,7 @@ void y2_psm_wake_irq(struct y2_conn *c);
 ssize_t y2_psm_show(struct y2_conn *c, char *buf);
 int y2_wmt_boot(struct y2_conn *c);
 int y2_wmt_function(struct y2_conn *c, unsigned function, bool enable);
+int y2_wmt_temperature(struct y2_conn *c, int *celsius);
 int y2_conn_rail(struct y2_conn *c, unsigned rail, bool enable);
 int y2_hci_register(struct y2_conn *c);
 void y2_hci_unregister(struct y2_conn *c);

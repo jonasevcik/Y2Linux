@@ -2,7 +2,7 @@
 runs it: it starts when the codec powers up, stops only with the rails, a stream waits for its ready flag until it
 has run 1 s and then uses it anyway (stock never reads the flag), flags seen later are counted and never restart it,
 the running clock stays selected between streams (#52: stock never switches), power-up selects the crystal with
-the PLL and CLKOUT on as stock cs43131_hw_init does (#54), rates the crystal does not clock are refused (the PLL is never
+the PLL and CLKOUT on as stock cs43131_hw_init does (#54; CLKOUT goes off once the crystal answered), rates the crystal does not clock are refused (the PLL is never
 used, as stock: #52's crystal stopped at every 48 kHz start), a crystal error at a stream start power-cycles the codec,
 a probe that finds the rails on starts the codec cold, and the per-DAI clock requests stay balanced across ALSA's
 hw_params/hw_free sequences. #52/#54 on 8.24: each power-up starts the crystal with the whole chip powered (stock
@@ -264,7 +264,9 @@ int main(void) {
  /* Runtime suspend stops the crystal; runtime resume starts it as stock cs43131_hw_init and selects it. */
  runtime_suspend(); assert(stops == 2);
  runtime_resume(); assert(starts == 3 && !xtal_off() && y2_xtal_ready && y2_xtal_tries == 1); on_ext();
- assert(!(map.reg[CS43130_PWDN_CTL] & (CS43130_PDN_PLL_MASK | CS43130_PDN_CLKOUT_MASK)));
+ /* CLKOUT is up for the start, as stock, and off once the crystal answered (nothing takes it; FM harmonics). */
+ assert(!(pwdn_at_start & CS43130_PDN_CLKOUT_MASK) && !(map.reg[CS43130_PWDN_CTL] & CS43130_PDN_PLL_MASK));
+ assert(map.reg[CS43130_PWDN_CTL] & CS43130_PDN_CLKOUT_MASK);
  assert(codec.mclk_int == CS43130_MCLK_22M && codec.pll_bypass && y2_xtal_ready_ms == 30);
  assert(!y2_clk_get(&component, 0, 44100) && xtal_waits == 3); hw_free(0);
  /* #52/#54 on 8.24: a power-up whose crystal flags an error gets a cold start, up to three tries. */
@@ -282,6 +284,8 @@ int main(void) {
   runtime_suspend(); bad_starts = 3; warnings = 0;
   runtime_resume();
   assert(!y2_xtal_ready && !y2_xtal_assumed && y2_xtal_tries == 3 && warnings == 3); on_ext();
+  /* A crystal that never answered keeps the chip as stock leaves it, CLKOUT included. */
+  assert(!(map.reg[CS43130_PWDN_CTL] & CS43130_PDN_CLKOUT_MASK));
   assert(!y2_clk_get(&component, 0, 44100) && y2_xtal_stream_cycles == 1 && y2_codec_cycles == cycles + 1);
   assert(y2_xtal_ready && !y2_xtal_assumed && !y2_xtal_unconfirmed); on_ext();
   hw_free(0);

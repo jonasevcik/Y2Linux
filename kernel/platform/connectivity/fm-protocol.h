@@ -42,6 +42,17 @@ enum {
 #define Y2_FM_HOST_I2S 0x80101054U
 #define Y2_FM_HOST_CSPI 0x8013000cU
 
+/* RDS (mt6627_RDS_enable): a buffer threshold, then the RDS bit of 0x63.
+ * Data arrives unasked as Y2_FM_OP_RDS_DATA events: two words, then groups of
+ * six words A, B, C, D, cbc, crc; crc names the blocks that checked out
+ * (A 8, B 4, C 2, D 1). */
+#define Y2_FM_REG_MAIN_CTRL 0x63
+#define Y2_FM_REG_RDS_CFG0 0x80
+#define Y2_FM_RDS_BIT 0x0010
+#define Y2_FM_RDS_HEADER 4
+#define Y2_FM_RDS_GROUP_BYTES 12
+struct y2_fm_rds_group { unsigned short block[4], good; };
+
 struct y2_fm_pkt { unsigned char data[Y2_FM_TX_MAX]; unsigned size; };
 
 static inline void y2_fm_begin(struct y2_fm_pkt *p, unsigned op)
@@ -372,5 +383,20 @@ static inline unsigned y2_fm_event_next(const unsigned char *p, unsigned size, s
 	else if (e->op == Y2_FM_OP_CSPI_READ) e->bits = Y2_FM_EV_CSPI_READ;
 	else if (e->op < 32) e->bits = Y2_FM_EV(e->op);
 	return len + 4;
+}
+
+/* Whole groups in one RDS event, and the index-th of them. */
+static inline unsigned y2_fm_rds_groups(unsigned size)
+{
+	return size < Y2_FM_RDS_HEADER ? 0 : (size - Y2_FM_RDS_HEADER) / Y2_FM_RDS_GROUP_BYTES;
+}
+static inline struct y2_fm_rds_group y2_fm_rds_at(const unsigned char *payload, unsigned index)
+{
+	const unsigned char *p = payload + Y2_FM_RDS_HEADER + index * Y2_FM_RDS_GROUP_BYTES;
+	struct y2_fm_rds_group g;
+
+	for (unsigned i = 0; i < 4; i++) g.block[i] = p[2 * i] | (p[2 * i + 1] << 8);
+	g.good = p[10] & 0x0f;
+	return g;
 }
 #endif

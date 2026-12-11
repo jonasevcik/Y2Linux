@@ -19,7 +19,7 @@ FIXTURE = json.loads((ROOT / 'tests/fixtures/fm-stock-receive.json').read_text()
 SEQUENCES = ('fm_read', 'fm_write', 'fm_set_bits', 'fm_top_write', 'fm_host_write', 'fm_host_read',
              'fm_rampdown', 'fm_download', 'fm_rom_version', 'fm_power_up_seq', 'fm_power_down_seq',
              'fm_set_freq', 'fm_tune', 'fm_mute', 'fm_volume', 'fm_pre_search', 'fm_restore_search',
-             'fm_soft_mute_tune')
+             'fm_soft_mute_tune', 'fm_rds')
 
 HARNESS = r'''
 #include <stdbool.h>
@@ -94,6 +94,8 @@ int main(int argc, char **argv)
 	for (unsigned f = 8750; f <= 10800; f += 5) { printf("@%u\n", f); fm_set_freq(&fm, f); }
 	printf("= volume\n");
 	for (unsigned v = 0; v < 20; v++) { printf("@%u\n", v); fm_volume(&fm, v); }
+	printf("= rds_on\n"); fm_rds(&fm, true);
+	printf("= rds_off\n"); fm_rds(&fm, false);
 	printf("= end\n");
 	return 0;
 }
@@ -219,6 +221,112 @@ int main(void) {
 	struct y2_fm_pkt p;
 	unsigned char big[Y2_FM_TX_MAX];
 	assert(!y2_fm_segment_pkt(&p, Y2_FM_OP_PATCH, 1, 0, big, Y2_FM_TX_MAX - 5));
+	return 0;
+}
+''')
+
+    def test_rds_switch_packets(self):
+        # Not recorded in the emulator: written from the disassembly of the stock
+        # mt6627_RDS_enable (0x80 = 6, then 0x63 |= 0x10) and RDS_disable (0x63 &= ~0x10).
+        self.assertEqual(self.out['rds_on'], ['16 01040300800600', '131072 01110700830563efff1000'])
+        self.assertEqual(self.out['rds_off'], ['131072 01110700830563efff0000'])
+
+    def test_rds_ring_keeps_the_newest_groups_of_the_station(self):
+        source = (ROOT / 'kernel/platform/connectivity/fm.c').read_text()
+        keep = next(l for l in source.splitlines() if l.startswith('#define Y2_FM_RDS_KEEP'))
+        ring = ''.join(function(source, name) for name in ('fm_rds_store', 'fm_rds_forget', 'rds_show'))
+        build_and_run(r'''
+#include <assert.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/types.h>
+#include "connectivity/fm-protocol.h"
+''' + keep + r'''
+struct y2_fm {
+	int events_lock;
+	unsigned rds_next, rds_from;
+	struct y2_fm_rds_group rds[Y2_FM_RDS_KEEP];
+	int end;	/* not the last member: an index past the ring is then caught */
+};
+struct y2_conn { struct y2_fm *fm; };
+struct device { void *data; };
+struct device_attribute { int unused; };
+static void *dev_get_drvdata(struct device *d) { return d->data; }
+#define spin_lock_irqsave(l,f) ((void)(f))
+#define spin_unlock_irqrestore(l,f) ((void)(f))
+static int sysfs_emit_at(char *buf, int at, const char *format, ...)
+{
+	va_list args;
+	va_start(args, format);
+	int n = vsnprintf(buf + at, 4096 - at, format, args);
+	va_end(args);
+	assert(n < 4096 - at);
+	return n;
+}
+''' + ring + r'''
+static struct y2_fm fm;
+static struct y2_conn conn = {&fm};
+static struct device dev = {&conn};
+static unsigned number;
+/* A packet of `count` groups, each with the low half of its number in blocks A and D. */
+static void receive(unsigned count)
+{
+	unsigned char p[4 + 5 * 12] = {0};
+	for (unsigned i = 0; i < count; i++, number++) {
+		unsigned char *g = p + 4 + i * 12;
+		g[0] = g[6] = number & 0xff; g[1] = g[7] = number >> 8 & 0xff; g[10] = 0x0f;
+	}
+	fm_rds_store(&fm, p, 4 + count * 12);
+}
+/* The lines shown: `count` of them, numbered from `first`, each with its own group. */
+static void shows(unsigned count, unsigned first)
+{
+	char page[4096] = "";
+	const char *line = page;
+	ssize_t len = rds_show(&dev, NULL, page);
+	for (unsigned i = 0; i < count; i++) {
+		unsigned seq, a, b, c, d, good;
+		assert(sscanf(line, "%u %x %x %x %x %x", &seq, &a, &b, &c, &d, &good) == 6);
+		assert(seq == first + i && a == (seq & 0xffff) && d == a && good == 0x0f);
+		line = strchr(line, '\n') + 1;
+	}
+	assert(line == page + len);
+}
+int main(void) {
+	shows(0, 0);
+	for (unsigned i = 0; i < 40; i++) receive(5);
+	shows(Y2_FM_RDS_KEEP, 200 - Y2_FM_RDS_KEEP);
+	/* Another station: nothing of the one before. */
+	fm_rds_forget(&fm);
+	shows(0, 0);
+	receive(3);
+	shows(3, 200);
+	/* The numbering runs past the largest number. */
+	number = fm.rds_next = fm.rds_from = UINT_MAX - 10;
+	for (unsigned i = 0; i < 20; i++) receive(5);
+	shows(Y2_FM_RDS_KEEP, number - Y2_FM_RDS_KEEP);
+	return 0;
+}
+''')
+
+    def test_rds_groups(self):
+        build_and_run(r'''
+#include <assert.h>
+#include "connectivity/fm-protocol.h"
+int main(void) {
+	const unsigned char p[] = {1, 0, 2, 0,
+		0x01, 0x52, 0x08, 0x04, 0xcd, 0xe0, 0x61, 0x52, 0, 0, 0x0f, 0,
+		0x01, 0x52, 0x09, 0x04, 0, 0, 0x62, 0x64, 0, 0, 0x0d, 0xff,
+		0xaa, 0xbb};
+	assert(!y2_fm_rds_groups(0) && !y2_fm_rds_groups(3) && !y2_fm_rds_groups(15));
+	assert(y2_fm_rds_groups(sizeof(p)) == 2);
+	struct y2_fm_rds_group g = y2_fm_rds_at(p, 0);
+	assert(g.block[0] == 0x5201 && g.block[1] == 0x0408 && g.block[2] == 0xe0cd && g.block[3] == 0x5261);
+	assert(g.good == 0x0f);
+	g = y2_fm_rds_at(p, 1);
+	assert(g.block[3] == 0x6462 && g.good == 0x0d);
 	return 0;
 }
 ''')

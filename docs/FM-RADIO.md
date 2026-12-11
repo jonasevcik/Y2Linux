@@ -34,8 +34,14 @@ firmware package v3.2.0). Y2Linux may not hand them out.
 - Plug in **wired headphones**: their cable is the antenna, also when the sound goes to Bluetooth.
 - **Search for Stations** goes through 87.5 to 108 MHz and lists what it finds by frequency. **Search Again** is
   the last row of that list; search again in another place.
-- A station plays like any radio station: Now Playing shows the frequency and Stereo or Mono, the volume, the
-  outputs and Favorites work as usual, and it keeps playing with the screen off.
+- A station plays like any radio station: the volume, the outputs and Favorites work as usual, and it keeps
+  playing with the screen off.
+- **Station names and radio text** come over RDS while you listen with the screen on. A name takes a few seconds the
+  first time, is remembered, and then stands for the frequency in the list and in Favorites. Radio text shows on Now
+  Playing. Weak stations may send neither.
+- **FM Tuner** (the first row of the station list) opens a page with Search Again, **Mono** (forces mono, which takes
+  some hiss out of a weak station) and **Wide Band** (the search starts at 76 MHz, the lower limit in Japan instead
+  of 87.5 MHz; search again after changing it). Now Playing's menu has Play in Mono as well.
 - FM stops when the player goes to sleep by the Power button, and does not come back by itself after the wake.
 
 ## Hiding FM
@@ -53,8 +59,21 @@ search runs and saves its result; a station plays in Reborn; pausing switches th
 and resuming switches it on again; Wi-Fi and Bluetooth keep working beside it. The commands the driver sends are
 the stock firmware's, compared byte for byte in an emulator.
 
-Not checked: **reception of a real station** (needs a later-revision Y2), sleep with FM playing, FM over Bluetooth
-by ear, long listening and battery use. There is no RDS (station names) yet. The search on the first-revision
-player listed one or two frequencies that are probably not stations.
+The search on the first-revision player listed one or two frequencies that are probably not stations.
+
+On a later-revision Y2 (2026-12-11): stations are received; of 32 search hits 23 sent RDS, with names within
+one to three seconds; RDS kept its full rate while FM played over Bluetooth, without dropouts by ear; forced mono
+was heard to hiss a little less; the band from 76 MHz tunes without errors (only noise was heard there). The headphone cable
+is the only antenna: the chip's short-antenna setting changes nothing on this board, and without headphones nothing
+is received. A USB cable adds a lot of signal. The DAC's unused clock output raised the noise at 101.6 MHz by 6 to
+7 dB; it is now switched off once the DAC's crystal runs.
+
+Not checked: reception below 87.5 MHz, sleep with FM playing, long listening and battery use with RDS.
+
+## The kernel's controls
+
+Root only, in `/sys/devices/platform/18070000.connectivity/fm`: `power`, `frequency` (kHz), `signal`, `seek`, `scan`,
+`state`; `rds` (write 1 or 0; read one `sequence A B C D good-blocks` line per received group), `mono` (1 forces it),
+`band` (the lower limit, 87500 or 76000) and `chip_temp` (the combo chip's sensor, °C, with the tuner on).
 
 How it is built: [FM plan and results](planning/BETA-8-FM-PLAN.md).

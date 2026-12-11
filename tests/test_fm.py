@@ -19,7 +19,7 @@ FIXTURE = json.loads((ROOT / 'tests/fixtures/fm-stock-receive.json').read_text()
 SEQUENCES = ('fm_read', 'fm_write', 'fm_set_bits', 'fm_top_write', 'fm_host_write', 'fm_host_read',
              'fm_rampdown', 'fm_download', 'fm_rom_version', 'fm_power_up_seq', 'fm_power_down_seq',
              'fm_set_freq', 'fm_tune', 'fm_mute', 'fm_volume', 'fm_pre_search', 'fm_restore_search',
-             'fm_soft_mute_tune', 'fm_rds')
+             'fm_soft_mute_tune', 'fm_rds', 'fm_set_mono', 'fm_search')
 
 HARNESS = r'''
 #include <stdbool.h>
@@ -35,6 +35,7 @@ HARNESS = r'''
 #define min(a,b) ((a)<(b)?(a):(b))
 #define min_t(t,a,b) ((t)(a)<(t)(b)?(t)(a):(t)(b))
 #define READ_ONCE(x) (x)
+#define atomic_read(x) (*(x))
 #define Y2_FM_WAIT_S 3
 #define Y2_FM_SM_TUNE_S 6
 #define spin_lock_irqsave(l,f) ((void)(f))
@@ -45,8 +46,8 @@ struct y2_fm {
 	unsigned events, fspi, cspi;
 	unsigned char cqi[Y2_FM_CQI_MAX];
 	struct y2_fm_pkt tx;
-	unsigned khz, chip, rom, patch;
-	int lock, events_lock;
+	unsigned khz, chip, rom, patch, low;
+	int lock, events_lock, abort;
 };
 static unsigned regs[256];
 static unsigned char next_cqi[Y2_FM_CQI_MAX];
@@ -96,6 +97,12 @@ int main(int argc, char **argv)
 	for (unsigned v = 0; v < 20; v++) { printf("@%u\n", v); fm_volume(&fm, v); }
 	printf("= rds_on\n"); fm_rds(&fm, true);
 	printf("= rds_off\n"); fm_rds(&fm, false);
+	printf("= mono_on\n"); fm_set_mono(&fm, true);
+	printf("= mono_off\n"); fm_set_mono(&fm, false);
+	/* No station answers: each search goes once round the band. */
+	fm.low = 87500; printf("= up_standard\n"); fm_search(&fm, 108000, 100, &raw);
+	fm.low = 76000; printf("= up_wide\n"); fm_search(&fm, 108000, 100, &raw);
+	printf("= down_wide\n"); fm_search(&fm, 76000, -100, &raw);
 	printf("= end\n");
 	return 0;
 }
@@ -214,8 +221,9 @@ int main(void) {
 	assert(y2_fm_event_next(high, 4, &e) == 4 && !e.bits);
 	const unsigned char smt[] = {4, 0x17, 1, 0, 0};
 	assert(y2_fm_event_next(smt, 5, &e) == 5 && !e.bits);
-	assert(y2_fm_khz_valid(87500) && y2_fm_khz_valid(108000) && y2_fm_khz_valid(98150));
-	assert(!y2_fm_khz_valid(87450) && !y2_fm_khz_valid(108050) && !y2_fm_khz_valid(98120));
+	assert(y2_fm_khz_valid(87500, 87500) && y2_fm_khz_valid(108000, 87500) && y2_fm_khz_valid(98150, 87500));
+	assert(!y2_fm_khz_valid(87450, 87500) && !y2_fm_khz_valid(108050, 87500) && !y2_fm_khz_valid(98120, 87500));
+	assert(y2_fm_khz_valid(76000, 76000) && !y2_fm_khz_valid(75950, 76000) && !y2_fm_khz_valid(76000, 87500));
 	assert(y2_fm_segments(1028) == 3 && y2_fm_segment_size(1028, 2) == 4);
 	assert(y2_fm_segments(1024) == 3 && y2_fm_segment_size(1024, 2) == 0);
 	struct y2_fm_pkt p;
@@ -230,6 +238,32 @@ int main(void) {
         # mt6627_RDS_enable (0x80 = 6, then 0x63 |= 0x10) and RDS_disable (0x63 &= ~0x10).
         self.assertEqual(self.out['rds_on'], ['16 01040300800600', '131072 01110700830563efff1000'])
         self.assertEqual(self.out['rds_off'], ['131072 01110700830563efff0000'])
+
+    def test_mono_switch_packets(self):
+        # Not recorded in the emulator: written from the disassembly of the stock
+        # mt6627_SetMonoStereo (top 0x50 = 7, bit 3 of 0x75, top 0x50 = 0xf).
+        top7, topf = '67108864 01200700045000' + '07000000', '67108864 01200700045000' + '0f000000'
+        self.assertEqual(self.out['mono_on'], [top7, '131072 01110700830575f7ff0800', topf])
+        self.assertEqual(self.out['mono_off'], [top7, '131072 01110700830575f7ff0000', topf])
+
+    def test_search_wraps_at_the_band_limits(self):
+        def tuned(name):   # the 10 kHz units of every soft-mute tune, in order
+            packets = [l.split(' ')[1] for l in self.out[name]]
+            return [int(p[12:14] + p[10:12], 16) for p in packets if p.startswith('0117')]
+        self.assertEqual(tuned('up_standard'), list(range(8750, 10800, 10)))
+        self.assertEqual(tuned('up_wide'), list(range(7600, 10800, 10)))
+        self.assertEqual(tuned('down_wide'), list(range(10800, 7600, -10)))
+
+    def test_chip_temperature_is_sign_and_magnitude(self):
+        build_and_run(r'''
+#include <assert.h>
+#include "connectivity/protocol.h"
+int main(void) {
+	assert(y2_wmt_celsius(0x2c) == 44 && y2_wmt_celsius(0) == 0);
+	assert(y2_wmt_celsius(0x85) == -5 && y2_wmt_celsius(0x80) == 0);
+	return 0;
+}
+''')
 
     def test_rds_groups(self):
         build_and_run(r'''

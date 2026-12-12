@@ -41,6 +41,12 @@ firmware package v3.2.0). Y2Linux may not hand them out.
   Playing. A station that sends RT+ (RadioText Plus, which tags the artist and the title inside its radio text) shows
   "Artist – Title" there instead of the whole text, which is often an ad; without RT+, or while it names no title,
   the radio text is shown. Weak stations may send neither.
+- **Station Info** (hold Select on a station, or Now Playing's menu) shows the frequency and what the station told:
+  its kind of programme (RDS PTY, and PTYN where it sends one), and its country when it sends its country code (or
+  another station of its first code digit did, or its broadcaster was found under one). With Wi-Fi on, a station
+  whose broadcaster publishes RadioDNS information (the same lookup that finds its logo) also gets a description, a
+  website, genres and a country from it; RDS wins where both say something. Nothing is asked for without Wi-Fi, and a
+  station that says nothing shows only its frequency.
 - **FM Tuner** (the first row of the station list) opens a page with Search Again, **Mono** (forces mono, which takes
   some hiss out of a weak station) and **Wide Band** (the search starts at 76 MHz, the lower limit in Japan instead
   of 87.5 MHz; search again after changing it). Now Playing's menu has Play in Mono as well.

@@ -38,7 +38,9 @@ firmware package v3.2.0). Y2Linux may not hand them out.
   playing with the screen off.
 - **Station names and radio text** come over RDS while you listen with the screen on. A name takes a few seconds the
   first time, is remembered, and then stands for the frequency in the list and in Favorites. Radio text shows on Now
-  Playing. Weak stations may send neither.
+  Playing. A station that sends RT+ (RadioText Plus, which tags the artist and the title inside its radio text) shows
+  "Artist – Title" there instead of the whole text, which is often an ad; without RT+, or while it names no title,
+  the radio text is shown. Weak stations may send neither.
 - **FM Tuner** (the first row of the station list) opens a page with Search Again, **Mono** (forces mono, which takes
   some hiss out of a weak station) and **Wide Band** (the search starts at 76 MHz, the lower limit in Japan instead
   of 87.5 MHz; search again after changing it). Now Playing's menu has Play in Mono as well.

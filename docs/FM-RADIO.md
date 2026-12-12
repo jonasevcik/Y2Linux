@@ -32,8 +32,8 @@ firmware package v3.2.0). Y2Linux may not hand them out.
 - **Radio** on Home now opens as **FM Radio** and **Internet Radio**. (On a player without FM, or with FM hidden,
   Radio is the internet stations as before.)
 - Plug in **wired headphones**: their cable is the antenna, also when the sound goes to Bluetooth.
-- **Search for Stations** goes through 87.5 to 108 MHz and lists what it finds by frequency. **Search Again** is
-  the last row of that list; search again in another place.
+- **Search for Stations** goes through 87.5 to 108 MHz (from 76 MHz with Wide Band, below) and lists what it finds
+  by frequency. **Search Again** is on the FM Tuner page, the list's first row; search again in another place.
 - A station plays like any radio station: the volume, the outputs and Favorites work as usual, and it keeps
   playing with the screen off.
 - **Station names and radio text** come over RDS while you listen with the screen on. A name takes a few seconds the
@@ -41,9 +41,18 @@ firmware package v3.2.0). Y2Linux may not hand them out.
   Playing. A station that sends RT+ (RadioText Plus, which tags the artist and the title inside its radio text) shows
   "Artist – Title" there instead of the whole text, which is often an ad; without RT+, or while it names no title,
   the radio text is shown. Weak stations may send neither.
-- **FM Tuner** (the first row of the station list) opens a page with Search Again, **Mono** (forces mono, which takes
-  some hiss out of a weak station) and **Wide Band** (the search starts at 76 MHz, the lower limit in Japan instead
-  of 87.5 MHz; search again after changing it). Now Playing's menu has Play in Mono as well.
+- **Station Info** (hold Select on a station, or Now Playing's menu) shows the frequency and what the station told:
+  its kind of programme (RDS PTY, and PTYN where it sends one), and its country when it sends its country code (or
+  another station of its first code digit did, or its broadcaster was found under one). With Wi-Fi on, a station
+  whose broadcaster publishes RadioDNS information (the same lookup that finds its logo) also gets a description, a
+  website, genres and a country from it; RDS wins where both say something. Nothing is asked for without Wi-Fi, and a
+  station that says nothing shows only its frequency.
+- **FM Tuner** (the first row of the station list) opens a page with Tune Manually, Search Again, **Mono** (forces
+  mono, which takes some hiss out of a weak station) and **Wide Band** (the search starts at 76 MHz, the lower limit
+  in Japan instead of 87.5 MHz; search again after changing it). Now Playing's menu has Play in Mono as well.
+- **Tuning by hand** (Tune Manually, or Tune in Now Playing's menu): the wheel moves along the frequencies and the
+  tuner follows once it rests; Previous and Next go to the listed station before and after; Select saves the
+  frequency in the list, where later searches keep it, or takes it out; Back closes it.
 - FM stops when the player goes to sleep by the Power button, and does not come back by itself after the wake.
 
 ## Hiding FM

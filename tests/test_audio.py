@@ -118,6 +118,116 @@ int main(void) {
                             '-I'+str(ROOT/'kernel/audio'),str(p/'test.c'),'-o',str(p/'test')],check=True)
             subprocess.run([str(p/'test')],check=True)
 
+    def test_microphone_capture_vul_uplink_and_fm_exclusion(self):
+        src=(ROOT/'kernel/audio/mt6582-afe.c').read_text()
+        fixture=r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <string.h>
+#include "mt6582-afe.h"
+#define BIT(n) (1U<<(n))
+#define EINVAL 22
+#define EBUSY 16
+#define SNDRV_PCM_TRIGGER_START 1
+#define SNDRV_PCM_TRIGGER_RESUME 2
+#define SNDRV_PCM_TRIGGER_STOP 3
+#define SNDRV_PCM_TRIGGER_SUSPEND 4
+#define IRQ_NONE 0
+#define IRQ_HANDLED 1
+typedef int irqreturn_t;
+struct regmap {unsigned r[0x600/4];};
+struct snd_pcm_runtime {unsigned rate,period_size;};
+struct snd_pcm_substream {struct snd_pcm_runtime *runtime;};
+struct mt6582_afe {struct regmap *regmap; struct snd_pcm_substream *substream, *capture; unsigned capture_cur;
+ int lock; bool running, capturing; unsigned long periods, capture_periods;};
+struct snd_soc_dai {struct mt6582_afe *afe;};
+static struct mt6582_afe *snd_soc_dai_get_drvdata(struct snd_soc_dai *d){return d->afe;}
+static int locked, op, fail, elapsed;
+#define spin_lock_irqsave(p,f) do{(void)p; f=0; assert(!locked); locked=1;}while(0)
+#define spin_unlock_irqrestore(p,f) do{(void)p;(void)f;assert(locked);locked=0;}while(0)
+static int regmap_update_bits(struct regmap *m,unsigned r,unsigned mask,unsigned v) {
+ if(++op==fail)return -5;
+ m->r[r/4]=(m->r[r/4]&~mask)|(v&mask);return 0;
+}
+static int regmap_write(struct regmap *m,unsigned r,unsigned v) {
+ if(++op==fail)return -5;
+ if(r==AFE_IRQ_CLR)m->r[AFE_IRQ_STATUS/4]&=~v;
+ else m->r[r/4]=v;
+ return 0;
+}
+static int regmap_read(struct regmap *m,unsigned r,unsigned *v){*v=m->r[r/4];return 0;}
+static void snd_pcm_period_elapsed(struct snd_pcm_substream *s){(void)s;assert(!locked);elapsed++;}
+"""
+        fixture+=''.join(function(src,n) for n in ('mt6582_capture_stop','mt6582_capture_claim','mt6582_capture_release',
+            'mt6582_mic_input_off','mt6582_mic_input_on','mt6582_mic_prepare','mt6582_mic_stop','mt6582_mic_trigger','mt6582_irq'))
+        fixture+=r"""
+#define R(reg) map.r[(reg)/4]
+int main(void) {
+ struct regmap map={0};struct snd_pcm_runtime rt={16000,320};
+ struct snd_pcm_substream fm={&rt},mic={&rt};struct mt6582_afe afe={.regmap=&map};
+ struct snd_soc_dai dai={&afe};
+ /* Uplink rates: VUL memif code and ADDA voice mode (SetI2SAdcIn). */
+ assert(mt6582_ul_rate_code(8000)==0&&mt6582_ul_rate_code(16000)==4&&mt6582_ul_rate_code(32000)==8);
+ assert(mt6582_ul_rate_code(48000)==10&&mt6582_ul_rate_code(44100)<0&&mt6582_ul_rate_code(0)<0);
+ assert(mt6582_ul_voice_mode(8000)==0&&mt6582_ul_voice_mode(16000)==1&&mt6582_ul_voice_mode(32000)==2&&mt6582_ul_voice_mode(48000)==3);
+ /* FM and the microphone share IRQ2: one capture at a time, each with its own CUR. */
+ assert(!mt6582_capture_claim(&afe,&fm,AFE_AWB_CUR)&&afe.capture==&fm&&afe.capture_cur==AFE_AWB_CUR);
+ assert(mt6582_capture_claim(&afe,&mic,AFE_VUL_CUR)==-EBUSY&&afe.capture==&fm&&afe.capture_cur==AFE_AWB_CUR);
+ mt6582_capture_release(&afe);assert(!afe.capture);
+ assert(!mt6582_capture_claim(&afe,&mic,AFE_VUL_CUR)&&afe.capture==&mic&&afe.capture_cur==AFE_VUL_CUR);
+ assert(mt6582_capture_claim(&afe,&fm,AFE_AWB_CUR)==-EBUSY&&afe.capture==&mic);
+ /* SoC side of the uplink; unrelated bits (the player's idle words) survive. */
+ static const unsigned rates[]={8000,16000,32000,48000};
+ for(unsigned i=0;i<4;i++) {
+  unsigned rate=rates[i];
+  for(fail=0;fail<=6;fail++) {
+   unsigned m=mt6582_ul_voice_mode(rate);
+   memset(&map,0,sizeof(map));op=0;
+   R(AUDIO_TOP_CON0)=0xe0394038|ADC_CLOCK_PDN;R(AFE_ADDA_TOP_CON0)=1;R(AFE_ADDA_NEWIF_CFG1)=0x03117180;
+   int ret=mt6582_mic_input_on(&afe,rate);
+   if(fail){assert(ret==-5&&!(R(AFE_CONN3)&MIC_ROUTE)&&!(R(AFE_ADDA_UL_SRC_CON0)&UL_SRC_ON));continue;}
+   assert(!ret&&R(AUDIO_TOP_CON0)==0xe0394038&&R(AFE_ADDA_TOP_CON0)==0);
+   assert(R(AFE_ADDA_UL_SRC_CON0)==((m<<19)|(m<<17))&&R(AFE_ADDA_NEWIF_CFG0)==UL_NEWIF_CFG0);
+   assert(R(AFE_ADDA_NEWIF_CFG1)==(0x03117180|(m<3?1U:3U)<<10)&&R(AFE_CONN3)==MIC_ROUTE);
+  }
+ }
+ fail=0;R(AFE_ADDA_UL_SRC_CON0)|=UL_SRC_ON;R(AFE_ADDA_UL_DL_CON0)=ADDA_ON;
+ mt6582_mic_input_off(&afe);
+ assert(!(R(AFE_ADDA_UL_SRC_CON0)&UL_SRC_ON)&&!R(AFE_ADDA_UL_DL_CON0)&&!(R(AFE_CONN3)&MIC_ROUTE));
+ assert(R(AUDIO_TOP_CON0)==0xe0394038); /* the ADC clock bit is only ever cleared */
+ /* After a system sleep the uplink is off while the stream stays open: prepare brings it back. */
+ rt.rate=16000;assert(!mt6582_mic_prepare(&mic,&dai)&&R(AFE_CONN3)==MIC_ROUTE);
+ assert(R(AFE_ADDA_UL_SRC_CON0)==((1U<<19)|(1U<<17)));
+ mt6582_mic_input_off(&afe);assert(!(R(AFE_CONN3)&MIC_ROUTE));
+ assert(!mt6582_mic_prepare(&mic,&dai)&&R(AFE_CONN3)==MIC_ROUTE);
+ mt6582_mic_input_off(&afe);
+ /* Trigger: IRQ2 at the VUL rate, uplink enable, memif, IRQ; any failure leaves all off. */
+ for(fail=0;fail<=7;fail++) {
+  op=0;memset(&map,0,sizeof(map));afe.capturing=false;R(AFE_DAC_CON0)=AFE_ON|DL1_ON;
+  int ret=mt6582_mic_trigger(&mic,SNDRV_PCM_TRIGGER_START,&dai);
+  if(fail){assert(ret==-5&&!afe.capturing&&R(AFE_DAC_CON0)==(AFE_ON|DL1_ON));
+   assert(!(R(AFE_IRQ_CON)&IRQ2)&&!(R(AFE_ADDA_UL_SRC_CON0)&UL_SRC_ON)&&!(R(AFE_ADDA_UL_DL_CON0)&ADDA_ON));continue;}
+  assert(!ret&&afe.capturing&&R(AFE_IRQ_CNT2)==320&&R(AFE_IRQ_CON)==(4U<<8|IRQ2));
+  assert(R(AFE_DAC_CON0)==(AFE_ON|DL1_ON|VUL_ON)&&(R(AFE_ADDA_UL_SRC_CON0)&UL_SRC_ON)&&(R(AFE_ADDA_UL_DL_CON0)&ADDA_ON));
+  elapsed=0;R(AFE_IRQ_STATUS)=IRQ2;
+  assert(mt6582_irq(1,&afe)==IRQ_HANDLED&&elapsed==1&&afe.capture_periods);
+  assert(!mt6582_mic_trigger(&mic,SNDRV_PCM_TRIGGER_STOP,&dai)&&!afe.capturing);
+  assert(R(AFE_DAC_CON0)==(AFE_ON|DL1_ON)&&!(R(AFE_IRQ_CON)&IRQ2));
+  assert(!(R(AFE_ADDA_UL_SRC_CON0)&UL_SRC_ON)&&!(R(AFE_ADDA_UL_DL_CON0)&ADDA_ON));
+  R(AFE_IRQ_STATUS)=IRQ2;assert(mt6582_irq(1,&afe)==IRQ_HANDLED&&elapsed==1); /* stopped: no period */
+ }
+ fail=0;rt.rate=44100;assert(mt6582_mic_trigger(&mic,SNDRV_PCM_TRIGGER_START,&dai)==-EINVAL);
+ rt.rate=16000;rt.period_size=0;assert(mt6582_mic_trigger(&mic,SNDRV_PCM_TRIGGER_START,&dai)==-EINVAL);
+ assert(mt6582_mic_trigger(&mic,100,&dai)==-EINVAL&&!afe.capturing);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp);(p/'test.c').write_text(fixture)
+            subprocess.run(['clang','-O2','-Wall','-Wextra','-Werror','-Wno-unknown-warning-option','-Wno-unused-but-set-global','-Wno-unused-parameter',
+                            '-I'+str(ROOT/'kernel/audio'),str(p/'test.c'),'-o',str(p/'test')],check=True)
+            subprocess.run([str(p/'test')],check=True)
+
     def test_startup_accepts_positive_constraint_success(self):
         src=(ROOT/'kernel/audio/mt6582-afe.c').read_text()
         fixture=r'''

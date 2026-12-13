@@ -182,6 +182,7 @@ Indexed pages: **388**. Explicit scope notices: **228**.
 | --- | --- |
 | [Stock suspend reverse-engineering ledger (POWER-FINAL-16)](knowledge/stock-suspend-re-ledger.md) | Retained research / scoped evidence |
 | [Audio and FM evidence](knowledge/audio-path.md) | Retained research / scoped evidence |
+| [Built-in microphone](knowledge/microphone.md) | Retained research / scoped evidence |
 | [Persistent ALSA development tools on Y2ROOT](knowledge/audio-tools-sd.md) | Retained research / scoped evidence |
 | [Stock boot structure and loader handoff](knowledge/boot-chain.md) | Retained research / scoped evidence |
 | [Historical exact-backup runbook and current recovery route](knowledge/bootimg-recovery-runbook.md) | Retained research / scoped evidence |

@@ -2,6 +2,7 @@
 /* Innioasis Y2 headphone and speaker card. Board topology adapted from Chris
  * Hendrickson's GPL-2.0 mt6582-cs43131.c; upstream 6.18 codec with system
  * PM/error fixes. The speaker is the AW87559 amplifier (aux "PA") on HPOUTA/B.
+ * With an audio-mic node, a fourth link captures the built-in microphone.
  */
 #include <linux/module.h>
 #include <linux/mutex.h>
@@ -17,8 +18,8 @@
 
 struct y2_audio {
 	struct snd_soc_card card;
-	struct snd_soc_dai_link links[3];
-	struct snd_soc_dai_link_component cpus[3], codecs[3], platforms[3];
+	struct snd_soc_dai_link links[4];
+	struct snd_soc_dai_link_component cpus[4], codecs[4], platforms[4];
 	struct snd_soc_aux_dev amp;
 };
 static int y2_codec_params(struct snd_pcm_substream *s, struct snd_pcm_hw_params *params)
@@ -162,10 +163,10 @@ static void y2_node_put(void *node) { of_node_put(node); }
 static int y2_audio_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
-	struct device_node *afe, *codec, *amp;
+	struct device_node *afe, *codec, *amp, *mic;
 	struct regulator *vgp2;
 	struct y2_audio *y2;
-	int ret, i;
+	int ret, i, links;
 
 	if (IS_ENABLED(CONFIG_Y2_POWER) && !y2_normal_boot_enabled())
 		return -EPROBE_DEFER;
@@ -204,9 +205,21 @@ static int y2_audio_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 	y2->amp.dlc.of_node = amp;
-	for (i = 0; i < 3; i++) {
+	/* Optional node: without audio-mic the card keeps its three links. With it the card waits
+	 * (-EPROBE_DEFER) for the microphone codec, so the DTB and the MFD cell patch 0024 must come
+	 * together; a microphone codec that never probes keeps all of the card's audio away. */
+	mic = of_parse_phandle(dev->of_node, "audio-mic", 0);
+	if (mic) {
+		ret = devm_add_action_or_reset(dev, y2_node_put, mic);
+		if (ret)
+			return ret;
+	}
+	links = mic ? 4 : 3;
+	for (i = 0; i < links; i++) {
+		static const char *const cpu_dai[] = { "DL1", "I2S", "FM", "MIC" };
+
 		y2->cpus[i].of_node = afe;
-		y2->cpus[i].dai_name = i == 2 ? "FM" : i ? "I2S" : "DL1";
+		y2->cpus[i].dai_name = cpu_dai[i];
 		y2->platforms[i].of_node = afe;
 		y2->links[i].cpus = &y2->cpus[i];
 		y2->links[i].num_cpus = 1;
@@ -239,9 +252,16 @@ static int y2_audio_probe(struct platform_device *pdev)
 	y2->links[2].name = "Y2 FM Capture";
 	y2->links[2].stream_name = "Y2 FM Capture";
 	y2->links[2].capture_only = 1;
+	/* Built-in microphone: the MT6323 uplink codec into VUL. It shares IRQ2
+	 * with FM, so opening one while the other runs gives EBUSY. */
+	y2->codecs[3].of_node = mic;
+	y2->codecs[3].dai_name = "y2-mt6323-mic";
+	y2->links[3].name = "Y2 Mic Capture";
+	y2->links[3].stream_name = "Y2 Mic Capture";
+	y2->links[3].capture_only = 1;
 	y2->card = (struct snd_soc_card) {
 		.name = "Y2Audio", .owner = THIS_MODULE, .dev = dev,
-		.dai_link = y2->links, .num_links = ARRAY_SIZE(y2->links),
+		.dai_link = y2->links, .num_links = links,
 		.controls = y2_controls, .num_controls = ARRAY_SIZE(y2_controls),
 		.dapm_widgets = y2_widgets, .num_dapm_widgets = ARRAY_SIZE(y2_widgets),
 		.dapm_routes = y2_routes, .num_dapm_routes = ARRAY_SIZE(y2_routes),
@@ -257,5 +277,5 @@ static struct platform_driver y2_audio_driver = {
 	.driver = { .name = "y2-audio", .of_match_table = y2_audio_match, .pm = &snd_soc_pm_ops },
 };
 module_platform_driver(y2_audio_driver);
-MODULE_DESCRIPTION("Innioasis Y2 CS43131 headphone and AW87559 speaker ASoC card");
+MODULE_DESCRIPTION("Innioasis Y2 CS43131 headphone, AW87559 speaker and microphone ASoC card");
 MODULE_LICENSE("GPL");

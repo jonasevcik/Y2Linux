@@ -108,11 +108,26 @@ static inline unsigned y2_pmic_write_mask(unsigned reg)
 	/* Stock connectivity clock/rail fields. No charger, VPROC, RTC spare or
 	 * calibration trim write is added for M5. Regulator selectors stay 3.3V. */
 	case 0x102: return 0x8841; /* + 18 rg_clksq_en_aud (pmic-sleep-policy.h) */
-	/* POWER-FINAL-18 stock suspend fields (pmic-sleep-policy.h), written only
-	 * inside the SPM enter callback and restored exactly before any resume. */
-	case 0x108: return 0x1440; /* drv_2m, rtc_mclk, efuse clock PDN */
+	/* POWER-FINAL-18 stock suspend fields (pmic-sleep-policy.h), written inside the SPM enter
+	 * callback and restored exactly before any resume. 0x108 bit 8 (AUD 26 MHz clock PDN) is
+	 * the exception: the microphone codec clears it while a capture runs and gives the bit back
+	 * as found (y2-mt6323-mic.c); the sleep policy row keeps 0x1440. */
+	case 0x108: return 0x1540; /* drv_2m, rtc_mclk, efuse clock PDN; bit 8 AUD 26M PDN (mic) */
 	case 0x10e: return 0x0020; /* auxadc_ctl clock PDN */
 	case 0x70c: return 0x0010; /* rg_adacck_en */
+	/* Built-in microphone uplink (kernel/audio/y2-mt6323-mic.c), the fields of the
+	 * GPL MT8127 + MT6323 codec's TurnOnADcPowerACC and Topck_Enable: AUDTOP
+	 * input mux, PGA gain, ADC/PGA enables, references and MICBIAS; ABB_AFE
+	 * uplink on, rate and the top-control trigger. The DAC/HP fields stay closed. */
+	case 0x700: return 0x7fff; /* AUDTOP_CON0: L mux, gain, ADC/PGA, refs */
+	case 0x702: return 0x07f0; /* AUDTOP_CON1: R mux, gain */
+	case 0x704: return 0x00ff; /* AUDTOP_CON2: R ADC/PGA, refs */
+	case 0x706: return 0x0300; /* AUDTOP_CON3: input switches */
+	case 0x710: return 0x0008; /* AUDTOP_CON8: MICBIAS */
+	case 0x4000: return 0x0002; /* ABB_AFE_CON0: uplink on */
+	case 0x4002: return 0x0010; /* ABB_AFE_CON1: 48 kHz uplink */
+	case 0x4016: return 0x0100; /* ABB_AFE_CON11: top-control trigger */
+	case 0x4028: return 0xffff; /* ABB_AFE_PMIC_NEWIF_CFG2 (value guard below) */
 	case 0x776: case 0x778: return 0x8000; /* rg_vref18_enb(_md) */
 	/* POWER-FINAL-27 VSYS buck sleep state (pmic-sleep-policy.h group 8); the
 	 * VSYS enable and every VSYS voltage selector (0x244..0x24a) stay closed. */
@@ -155,6 +170,8 @@ static inline int y2_pmic_value_allowed(unsigned reg, unsigned value)
 	if (reg == 0x416 && (value & 0xc)) return 0;
 	if (reg == 0x52c && !(value & 0x80)) return 0; /* VMCH never 3.0 V */
 	if (reg == 0x11a && (value & 0x0040)) return 0; /* long-press reset: off only */
+	/* Uplink voice-mode interface: up to 32 kHz or 48 kHz, nothing else. */
+	if (reg == 0x4028 && value != 0x342f && value != 0x3c2f) return 0;
 	if (!y2_vproc_value_allowed(reg, value)) return 0;
 	return y2_pmic_write_mask(reg) != 0;
 }

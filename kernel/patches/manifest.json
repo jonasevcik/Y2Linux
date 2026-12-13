@@ -142,7 +142,7 @@
       "path": "drivers/mfd/mt6397-core.c",
       "patch": "0024-mt6323-power-children.patch",
       "base_sha256": "4c9b1a942df7ade97f0bb4cd7af65a8f7a9487df96b278eedc125f1eda6e3209",
-      "result_sha256": "4f43636b5b3efea3b2294710017087d831ba444af7defeb7631a8be2ce097dd6"
+      "result_sha256": "16c3c227f229b46205bd003554d224edbcd3995e984cc6eb9bb7888afbdc18bc"
     },
     {
       "path": "drivers/mfd/mt6397-irq.c",

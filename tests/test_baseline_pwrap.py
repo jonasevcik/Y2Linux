@@ -109,11 +109,58 @@ int main(void) {
  word=0x0063;
  assert(!wrap_reg_write(&w,0x0000,0x007b)&&writes==before+1);
 
+ /* Built-in microphone (kernel/audio/y2-mt6323-mic.c): its fields switch both
+  * ways, and no bit outside the admitted mask moves. */
+ static const unsigned mic[][2]={{0x108,0x0100},{0x700,0x7fff},{0x702,0x07f0},{0x704,0x00ff},
+  {0x706,0x0300},{0x710,0x0008},{0x4000,0x0002},{0x4002,0x0010},{0x4016,0x0100}};
+ for(unsigned i=0;i<sizeof mic/sizeof mic[0];i++) {
+  unsigned reg=mic[i][0],field=mic[i][1];
+  assert(!(field&~y2_pmic_write_mask(reg)));
+  phase=polls=delays=commands=writes=acks=0;word=0;
+  assert(!wrap_reg_write(&w,reg,field)&&word==field&&writes==1);
+  assert(!wrap_reg_write(&w,reg,0)&&word==0&&writes==2);
+  for(unsigned bit=0;bit<16;bit++)
+   if(!((1U<<bit)&y2_pmic_write_mask(reg)))assert(wrap_reg_write(&w,reg,1U<<bit)==-EPERM&&writes==2);
+ }
+ /* The uplink interface word: the two voice-mode values only. */
+ phase=polls=delays=commands=writes=acks=0;word=0;
+ assert(!wrap_reg_write(&w,0x4028,0x342f)&&!wrap_reg_write(&w,0x4028,0x3c2f)&&writes==2);
+ assert(wrap_reg_write(&w,0x4028,0x302f)==-EPERM&&wrap_reg_write(&w,0x4028,0xffff)==-EPERM&&writes==2);
+ /* No clock SET/CLR alias, no DAC/headphone field, nothing else in ABB_AFE. */
+ assert(!y2_pmic_write_mask(0x10a)&&!y2_pmic_write_mask(0x10c));
+ assert(!y2_pmic_write_mask(0x708)&&!y2_pmic_write_mask(0x70a)&&!y2_pmic_write_mask(0x70e)&&!y2_pmic_write_mask(0x712));
+ assert(y2_pmic_write_mask(0x70c)==0x0010);
+ for(unsigned reg=0x4004;reg<=0x402e;reg+=2)
+  if(reg!=0x4016&&reg!=0x4028)assert(!y2_pmic_write_mask(reg));
 }
 '''
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp);(p/'test.c').write_text(fixture)
             subprocess.run(['clang','-O2','-Wall','-Wextra','-Werror','-Wno-unknown-warning-option','-Wno-unused-but-set-global',
                 '-I'+str(ROOT/'kernel/platform'),'-I'+str(ROOT/'kernel/diagnostic'),
+                str(p/'test.c'),'-o',str(p/'test')],check=True)
+            subprocess.run([str(p/'test')],check=True)
+
+    def test_audio_block_readable_but_never_dumped(self):
+        src=(ROOT/'kernel/platform/pwrap.c').read_text()
+        fixture=r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stddef.h>
+struct device;
+"""+''.join(function(src,n) for n in ('wrap_abb_afe','wrap_readable','wrap_precious'))+r"""
+int main(void) {
+ for(unsigned reg=0;reg<0x10000;reg++) {
+  bool abb=reg>=0x4000&&reg<=0x402e;
+  bool readable=!(reg&1)&&(reg<=0xffe||abb||(reg>=0x8000&&reg<=0x803e));
+  assert(wrap_readable(NULL,reg)==readable);
+  /* ABB_AFE runs from the PMIC audio clock: only the mic codec reads it, with the clock on. */
+  assert(wrap_precious(NULL,reg)==(reg==0x8002||abb));
+ }
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp);(p/'test.c').write_text(fixture)
+            subprocess.run(['clang','-O2','-Wall','-Wextra','-Werror','-Wno-unknown-warning-option','-Wno-unused-parameter',
                 str(p/'test.c'),'-o',str(p/'test')],check=True)
             subprocess.run([str(p/'test')],check=True)

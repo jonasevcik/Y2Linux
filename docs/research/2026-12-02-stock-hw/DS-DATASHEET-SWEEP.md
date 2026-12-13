@@ -102,7 +102,8 @@ After 1.0, or larger:
 - **5 GHz Wi-Fi:** absent.
 - **eMMC HS400:** no data-strobe pin.
 - **GCPU:** not on this SoC. **PWM, SPI0, UART1–3, MSDC2:** no pins muxed. **I2C2:** muxed, but no device.
-- **The MT6323 internal codec and speaker amp:** not wired (the board uses the CS43131 and AW87559).
+- **The MT6323 speaker amp and DAC path:** not wired (the board uses the CS43131 and AW87559). (Corrected
+  2026-12-13: the codec's ADC uplink is wired, to the built-in mic; see AS A2.)
 - **A spare current sink for an LED:** none.
 - **No charger die-temperature foldback in silicon:** only a 125 °C interrupt and a 150 °C power-down.
 - **CS43131 VP:** the DT models VP on VGP2 at 1.8 V, but the datasheet needs VP ≥ 3.0 V (≥ 3.3 V for HV_EN). VP is

@@ -62,7 +62,7 @@
 | THR_H/THR_L interrupts, threshold select | STRUP_CON0 0x03C [6:1] (THR_TEMP_SEL, STRUP_THR_SEL, THRDET_SEL); 3.2.11.1 p.48 | WIRED | Disabled | Polls the die every second | 125/105 °C is far above the 50 °C+ software ladder. Low value | ds |
 | UVLO low threshold | CHR_CON16 0x020 [1:0] 2.9/2.75/2.6/2.5 V p.68 | WIRED | Default 2.75 V | Reads it (power_status) [repo] | 2.9 V as a hardware backstop. Marginal | ds |
 | Internal class-AB/D speaker amp (0.7 W) | 3.2.7 p.44–45; SPK_CON* 0x052–0x06A | **LIKELY ABSENT**: the speaker is on AW87559. `upmu_set_spk_en_l`/`spkmode_l` have no callers; `Sound_Speaker_Turnon` calls `aw87559_on` [stock-code] | Init boilerplate only (thermal shutdown, intg reset) | No | — | stock-code |
-| Internal audio codec (HP/receiver/uplink), ACCDET | 3.2.6 p.42–44 | LIKELY ABSENT for the DAC path (CS43131 drives the jack). ACCDET is already known | Clocks only (`AudDrv_probe` 0x700–0x70C, `rg_clksq_en_aud`) [stock-code] | Clock gating only (`pmic-sleep-policy.h`) [repo] | — | stock-code |
+| Internal audio codec (HP/receiver/uplink), ACCDET | 3.2.6 p.42–44 | LIKELY ABSENT for the DAC path (CS43131 drives the jack). **The uplink (ADC) is wired to the built-in mic** (correction 2026-12-13, Classy #233 [comm]; AS A2). ACCDET is already known | Clocks only (`AudDrv_probe` 0x700–0x70C, `rg_clksq_en_aud`) [stock-code] | Clock gating only (`pmic-sleep-policy.h`) [repo] | — | stock-code |
 | **RTC repeat calibration** RTC_CALI | 0x803A [6:0] p.170–171: ±0.244 ms/s, 3.81 µs average step (about 0.12 ppm), two's complement; RTC_DIFF 0x8038 one-time | WIRED (the RTC runs) | **No writes** to 0x8038/0x803A (writes go only to 0x8000–0x8036/0x803C/0x803E) [stock-code] | No (upstream rtc-mt6397; NTP-to-RTC sync exists) [repo] | Offline drift trim: crystal ±20 ppm is about ±1.7 s/day. Calibrate from two NTP syncs | ds |
 | FQMTR frequency meter | TOP 0x108 bit5 PDN, 0x114 bit8 RST, FQMTR_* (stock accessors); "turn on AUD 26M before 32k is measured" [3.2.15.4 p.56] | Internal | No callers [stock-code] | No | Measures 32 kHz against 26 MHz for the RTC_CALI above. Only as good as the 26 MHz crystal | stock-code |
 | RTC LPD (32 kHz stop detect), BBPU_2SEC battery-reinsert | RTC_CON 0x803E bits 2/3/15 p.171; 0x803A [12:8] p.170 | WIRED | LP IRQ is set by `hal_rtc_set_lp_irq` [stock-code] | Firewall admits 0x8004 LP IRQ enable [repo] | Low (the pack is internal) | ds |
@@ -142,7 +142,8 @@ for i in $(seq 30); do echo "$(cat $D/in_voltage5_raw) $(cat $D/in_temp3_input 2
 ## Dead ends
 - **KPLED / flash driver:** not present in the MT6323 register set.
 - **Spare ISINK for a status LED:** all four sinks drive the LCD in stock (cust LED table, LK).
-- **Internal speaker amp, HP/receiver outputs, mic/uplink:** the board uses AW87559 and CS43131.
+- **Internal speaker amp, HP/receiver outputs:** the board uses AW87559 and CS43131. (Corrected 2026-12-13: this
+  line also listed mic/uplink. The uplink carries the built-in mic, see AS A2.)
 - **BATON_HT hardware hot cutoff:** useless on a fixed BATON voltage; stock disables it.
 - **Charger thermal foldback:** none in silicon. 125 °C THR_H only gates SPK/VIBR; 150 °C is the hardware power-down.
 - **Charger precharge, timers and watchdog:** autonomous or already used.

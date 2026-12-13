@@ -106,9 +106,33 @@ frame is [MAP23:16, MAP15:8, MAP7:0, ctrl INCR=1, data] per §4.13, so r0 is the
 
 ---
 
-## A2 Mic / line-in: no microphone or analog line input is wired that stock uses
-The only audio input is FM: I2S inside the SoC from the MT6627, which Y2Linux already captures ("Y2 FM Capture").
-Confidence: [stock-code] that ACCDET and the mic paths are unused; [inferred] that they are physically absent.
+## A2 Mic / line-in: a built-in microphone exists (Classy #233); no line-in
+
+**Correction 2026-12-13.** The first version of this section said "no microphone or analog line input is wired that
+stock uses" and was wrong about the microphone. It rested on [stock-code] evidence that the mic paths are never
+armed, plus an [inferred] step from there to "physically absent". The inference was wrong.
+
+- **Classy PR #233** (Voice Search, release `20261213-beta`) records the Y2's built-in microphone on stock Android
+  with plain `AudioRecord(MediaRecorder.AudioSource.MIC, 16 kHz, mono, 16-bit)` [comm]:
+  - its code gives quiet-room noise of about 5–30 of 32768, and speech near the player above 1000;
+  - the PR tested 13 spoken phrases on a Y2;
+  - it pauses playback while recording because "the speaker is next to the microphone".
+- **Why the static reading missed it.** The KK audio HAL writes the codec registers itself, through the AudDrv ioctls,
+  and only when a capture stream opens. No boot or init code arms the uplink. The stock launcher's only recorder is FM,
+  so nothing in stock ever opened the mic.
+- **Likely path** [inferred, not checked on a player]:
+  - MT6323 AU_VIN0/1/2 (+ MICBIAS) → PGA → ADC → the PMIC's `ABB_AFE` uplink;
+  - → AUD_CLK/AUD_MISO/AUD_MOSI (GPIO 26–28, mode 1 from LK);
+  - → MT6582 AFE ADDA UL → I03/I04 → O09/O10 → VUL memif.
+- **Register sequence:** a GPL-2.0 MediaTek kernel for MT8127 + MT6323 (`bq/aquaris-M10`,
+  `sound/soc/mediatek/mt8127/`):
+  - `mt_soc_codec_63xx.c` `TurnOnADcPowerACC`: PMIC 0x700–0x710 and the 0x4000 `ABB_AFE` block;
+  - `mt_soc_afe_control.c` `SetI2SAdcIn`/`SetI2SAdcEnable`: AFE 0x114–0x13C;
+  - its AFE interconnect table matches Y2Linux's DL1 and FM routes bit for bit.
+- **Not known yet:** which AU_VIN input the mic is on, whether it needs MICBIAS, and the gain that stock uses.
+
+What is still right below: there is no analog line input and no headset mic. The only line-level input is FM, as I2S
+inside the SoC from the MT6627 ("Y2 FM Capture" in Y2Linux).
 
 - **audio_policy.conf** is the unmodified generic MTK/goldfish template. It lists EARPIECE, BUILTIN_MIC, BACK_MIC,
   MATV, VOICE_CALL and FM, so it is no wiring evidence. factory.ini is the generic MTK list too (GPS, NFC, SIM).
@@ -131,9 +155,11 @@ Confidence: [stock-code] that ACCDET and the mic paths are unused; [inferred] th
   - **ACCDET is therefore never armed.** Headset-mic or key detection on MT6323 ACCDET/MICBIAS1 never runs, which
     fits a 3-pole jack wired to the CS43131 tip-sense only.
 - **Kernel AudDrv** (the old ioctl driver; the HAL writes the registers): `AudDrv_ADC_Clk_On`, `AudDrv_Linein_Clk_On`
-  and `Auddrv_UL_Interrupt_Handler` exist, but they are generic.
-- MT6323 has AU_VIN0/1/2 and MICBIAS0/1 balls [datasheet]. Nothing in stock routes them.
-- Y2Linux work: none worth doing without a board probe.
+  and `Auddrv_UL_Interrupt_Handler` exist. They are generic, but the HAL uses them for the built-in mic (above).
+- MT6323 has AU_VIN0/1/2 and MICBIAS0/1 balls [datasheet]. No stock code routes them at boot; the HAL selects one at
+  record time.
+- Y2Linux work: a capture driver for the MT6323 uplink + AFE VUL. Today Y2Linux's pwrap regmap can't read the 0x4000
+  `ABB_AFE` block, and its PMIC write list has no AUDTOP/ABB_AFE fields.
 
 ---
 

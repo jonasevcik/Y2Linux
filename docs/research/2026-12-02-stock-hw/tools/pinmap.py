@@ -16,7 +16,9 @@ STOCK = {
     18: "CS43131 rail switch", 20: "CS43131 rail switch",
     21: "PWRAP SPI (PMIC)", 22: "PWRAP SPI (PMIC)", 23: "PWRAP SPI (PMIC)", 24: "PWRAP SPI (PMIC)",
     25: "MT6323 IRQ EINT25 (PMIC_EINT_SETTING)",
-    26: "MT6323 audio link (template)", 27: "MT6323 audio link (template)", 28: "MT6323 audio link (template)",
+    26: "MT6323 audio link: built-in mic uplink (stock HAL at record time)",
+    27: "MT6323 audio link: built-in mic uplink (stock HAL at record time)",
+    28: "MT6323 audio link: built-in mic uplink (stock HAL at record time)",
     29: "SIM (set_sim_gpio), leftover", 30: "SIM alt (set_sim_gpio), leftover", 31: "SIM (set_sim_gpio), leftover",
     32: "SIM (set_sim_gpio), leftover", 33: "SIM, leftover", 34: "SIM (set_sim_gpio), leftover",
     35: "32 kHz from PMIC", 36: "RGU reset output to PMIC", 37: "26 MHz clock request (hal_rtc_bbpu_pwdn drives low)",
@@ -77,7 +79,9 @@ CLASS = {
     92: "template?: keypad row 1 muxed, no key mapped", 168: "template?: keypad col 2 muxed, no key mapped",
     110: "unused: input, no pull (URXD1 alt)",
     116: "leftover: MSDC2_DAT0 alone (MSDC2 not wired)", 111: "leftover: modem UART TX",
-    26: "PMIC audio link (template; MT6323 codec unused)", 27: "PMIC audio link (template)", 28: "PMIC audio link (template)",
+    26: "PMIC audio link: carries the built-in mic uplink (correction 2026-12-13; no Y2Linux user yet)",
+    27: "PMIC audio link: carries the built-in mic uplink (correction 2026-12-13; no Y2Linux user yet)",
+    28: "PMIC audio link: carries the built-in mic uplink (correction 2026-12-13; no Y2Linux user yet)",
 }
 for p in list(range(29, 35)) + [114, 119, 122, 123] + list(range(141, 157)) + [50, 51, 52, 53, 59, 60, 62, 63] + list(range(66, 74)):
     CLASS.setdefault(p, "leftover: phone template (modem/SIM/camera)")

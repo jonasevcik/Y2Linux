@@ -25,9 +25,9 @@ pin	lk_mode	lk_function	dir	pull	dout	reset_pull(fig)	other_modes	stock_user	y2l
 23	1	PWRAP_SPICK_I	out	none	0	PD		PWRAP SPI (PMIC)	pwrap (LK mux kept)	used
 24	1	PWRAP_SPICS_B_I	out	none	1	PU		PWRAP SPI (PMIC)	pwrap (LK mux kept)	used
 25	0	GPIO25	in	down	-	PD		MT6323 IRQ EINT25 (PMIC_EINT_SETTING)	pmic-irq EINT	unused (DWS input pull-down)
-26	1	AUD_CLK	out	none	0	PD	2:ADC_CK	MT6323 audio link (template)		PMIC audio link (template; MT6323 codec unused)
-27	1	AUD_MISO	in	down	-	PD	2:ADC_DAT_IN,3:AUD_MOSI	MT6323 audio link (template)		PMIC audio link (template)
-28	1	AUD_MOSI	out	none	0	PD	2:ADC_WS,3:AUD_MISO	MT6323 audio link (template)		PMIC audio link (template)
+26	1	AUD_CLK	out	none	0	PD	2:ADC_CK	MT6323 audio link: built-in mic uplink (stock HAL at record time)		PMIC audio link: carries the built-in mic uplink (correction 2026-12-13; no Y2Linux user yet)
+27	1	AUD_MISO	in	down	-	PD	2:ADC_DAT_IN,3:AUD_MOSI	MT6323 audio link: built-in mic uplink (stock HAL at record time)		PMIC audio link: carries the built-in mic uplink (correction 2026-12-13; no Y2Linux user yet)
+28	1	AUD_MOSI	out	none	0	PD	2:ADC_WS,3:AUD_MISO	MT6323 audio link: built-in mic uplink (stock HAL at record time)		PMIC audio link: carries the built-in mic uplink (correction 2026-12-13; no Y2Linux user yet)
 29	1	MD1_SIM1_SCLK	out	none	0	PD	2:MD1_SIM2_SCLK	SIM (set_sim_gpio), leftover		leftover: phone template (modem/SIM/camera)
 30	0	GPIO30	in	none	-	PD	1:MD1_SIM1_SRST,2:MD1_SIM2_SRST,3:PWM3	SIM alt (set_sim_gpio), leftover		check: input, no pull, no user
 31	1	MD1_SIM1_SDAT	in	up	-	PU	2:MD1_SIM2_SDAT	SIM (set_sim_gpio), leftover		leftover: phone template (modem/SIM/camera)

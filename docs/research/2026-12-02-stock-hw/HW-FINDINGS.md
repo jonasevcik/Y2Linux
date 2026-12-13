@@ -7,6 +7,9 @@ Everything here comes from primary sources: the five public stock releases, Clas
 used only as the baseline of what is already known (`upstream/main` a001484a, 2026-12-01). **Nothing ran on a
 player.** Every "on-player" item is a proposal.
 
+**Correction 2026-12-13:** the Y2 has a working built-in microphone. These notes first listed it as a dead end.
+Classy PR #233 records it on stock Android, and it was tested on a Y2 [comm]. See #16 below and AS-AUDIO-SOC.md A2.
+
 Against [FEATURE-BASELINE.md](https://github.com/SchulzCode/Y2Linux/blob/main/docs/FEATURE-BASELINE.md):
 - The kernel, device tree, drivers, charging and sleep are frozen until 1.0, and take only fixes for a proven
   fault. So most items below are for after 1.0, or count as a fix only once a player shows the fault.
@@ -24,7 +27,7 @@ Scripts are in [tools/](tools/); they rebuild symbols from the public kernels an
 Sources:
 - `y1-community/y1-stock-rom` releases 3.1.7, 3.2.0-fm, 3.2.1, 3.2.4-fm, 3.2.8-fm (boot.img; 3.2.8 system.img);
 - `y1-community/updater-ce-neo/firmware/rom_y2`;
-- `ClassyPlayer/Classy` (tools/y2_wheel, AGENTS.md, PRs #197–#210);
+- `ClassyPlayer/Classy` (tools/y2_wheel, AGENTS.md, PRs #197–#210; PR #233 for the microphone correction);
 - datasheets: CS43131 DS1155F2, MT6323 brief.
 
 Confidence:
@@ -52,6 +55,7 @@ Confidence:
 | 13 | TRNG at 0x1020F000 (mainline mt7623 layout likely); its clock is INFRA PDN0 bit 13, which Y2Linux gates off. | [code, inf] AS S2 | Y2Linux about 30 lines, small gain | Enable the clock first, then `rngtest` |
 | 14 | BLE: stock `LESupport=1`, HOGP host in mtkbt. | [code] R3 | Buildroot HOG plugin + platform + Reborn keys, small–medium | `btmgmt info`, LE scan |
 | 15 | RTC PDN1 boot flags (recovery, power-off charging, power-on alarm). | [code] AS S5 | Y2Linux about 40 lines each; LK must honour them | Check against LK |
+| 16 | **Built-in microphone** (added 2026-12-13). Stock opens it only when an app records (Classy #233: `AudioRecord` MIC, 16 kHz mono; quiet room 5–30 of 32768, speech above 1000). The likely path is the MT6323 ADC uplink into the AFE VUL memif. A GPL MT6323 register sequence exists (MT8127 kernel, AS A2). | [comm] Classy #233; [inf] the path | Y2Linux: MT6323 uplink codec + AFE capture + PMIC access list, medium | Capture with each MT6323 input selected; compare quiet and speech levels |
 
 ## Second pass: the datasheets
 [DS-DATASHEET-SWEEP.md](DS-DATASHEET-SWEEP.md) checks chip features that even stock doesn't use. It covers:
@@ -96,7 +100,8 @@ It also corrects #5 below: the charger's pass transistor is outside the PMIC.
   cut cover decoding from 492 ms to 75 ms.
 - **Coulomb counter:** none; the sense resistor is only in the charger path.
 - **DSD:** the pins are shared with the second serial port and never configured, and the MT6582 has no DSD output.
-- **Microphone or line-in:** none. ACCDET is registered but never armed (3-pole jack).
+- **Line-in and headset mic:** none. ACCDET is registered but never armed (3-pole jack). (Corrected 2026-12-13: this
+  line said "Microphone or line-in: none". The built-in microphone is real, see #16.)
 - **Others:** BT 3.0 HS (`/dev/ampc0`, `30HSSupported=0`); Wi-Fi Direct is software only; 2G modem (no SIM/RF);
   camera, sensor and flashlight drivers are leftovers of the ODM's phone build.
 

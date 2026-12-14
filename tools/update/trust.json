@@ -18,6 +18,15 @@
       "minimum_sequence": 3500,
       "maximum_sequence": 2147483647,
       "allow_downgrade": false
+    },
+    {
+      "id": "ffwd-release-20261214",
+      "purpose": "release",
+      "status": "active",
+      "public_key_hex": "9ea8130c37ce410343902245683b7291c803aedfec84aa2e4a0269708d149451",
+      "minimum_sequence": 22700,
+      "maximum_sequence": 2147483647,
+      "allow_downgrade": false
     }
   ]
 }

@@ -2,6 +2,10 @@
 
 Scope: the MT6582 blocks and the board pin map. Offline only; nothing ran on a player.
 
+**Re-graded 2026-12-14:** GPIO 26–28, filed here as "template", carry the built-in microphone. A pin that LK
+muxes is evidence about the board, so GPIO45 and I2C2 below are open again. See HW-FINDINGS.md, "Absence claims,
+re-graded".
+
 Sources:
 - the MT6582 Technical Brief (archive.org `MT6582.pdf`, text via PDFKit in `work/ds/mt6582-pdfkit.txt`; the OCR
   `_djvu.txt` mangles every table);
@@ -83,10 +87,10 @@ pull, the other modes, stock user, Y2Linux user, class.
 | GPIO4, 11, 12, 13, 39: outputs LOW, no user | DCT: GPIO4 SPI_MO/CLKM2; 11 PWM2/KROW3; 12 PWM0/KCOL3; 13 GPS_FRAME_SYNC; 39 URXD2/KROW4 | **UNKNOWN**: deliberate outputs (default is input PD), but driven low (an inactive enable, or simply parked) | LK default only | not touched | maybe a disabled optional part. GPIO13 is probably the GPS sync of the dead GPS (WMT `gps_sync_ctrl` is a stub) | [stock-code] + [inf] |
 | **GPIO0, GPIO2: inputs with pull-up, no user** | DCT: GPIO0 PWM1/DPI_D4; GPIO2 CLKM0/KCOL4/MD_EINT2 | **LIKELY** something hangs there: a pull-up is deliberate, like the button and detect lines. Nothing reads them (no EINT registration except the debug sysfs `cur_eint_reg_isr_store`) | no | no | a switch or detect line to ground, or **board-ID straps** (an ID scheme with external resistors would explain "pull-up, read by nobody") | [stock-code] + [inf] |
 | GPIO30, GPIO117: inputs, pull disabled | DCT: GPIO30 SIM1/2_SRST, PWM3; GPIO117 MSDC2_DAT1/PWM0/URXD0 | **UNKNOWN**: pull disabled means "externally driven" or "external resistor" in the DWS convention | no | no | the same strap or ID role as GPIO0/2 | [stock-code] + [inf] |
-| GPIO45 I2SIN1_DATA_IN | DCT GPIO45 mode 3 | **UNKNOWN**: muxed as I2S data-in, no pull. The CS43131 has no SDOUT (DS1155F2 pin list: SDIN1/SDIN2 only), and FM reaches the AFE inside CONSYS (`fm.c:6`) | no | no (`i2s-lk` claims 43/44/46 only) | probably a template leftover; if it is wired, an I2S input | [ds, repo, inf] |
-| I2C2 (GPIO88/89 SDA2/SCL2) | DCT, Tech Brief "3 I2C" p.6 | **UNKNOWN**: mode 1 with internal pull-ups, but no stock `i2c_register_board_info` on bus 2 (bus 0: 0x51/0x60 wheel; bus 1: 0x30 DAC, 0x58 amp, 0x36/0x50 camera leftovers) | no | no (`y2-i2c2-unused` gate) | only if the external pull-up test shows a populated bus | [stock-code] |
+| GPIO45 I2SIN1_DATA_IN | DCT GPIO45 mode 3 | **UNKNOWN**: muxed as I2S data-in, no pull. The CS43131 has no SDOUT (DS1155F2 pin list: SDIN1/SDIN2 only), and FM reaches the AFE inside CONSYS (`fm.c:6`) | no | no (`i2s-lk` claims 43/44/46 only) | unknown: LK muxes it, the same kind of evidence that was wrongly dismissed for GPIO 26–28 (re-graded 2026-12-14); if it is wired, an I2S input | [ds, repo, inf] |
+| I2C2 (GPIO88/89 SDA2/SCL2) | DCT, Tech Brief "3 I2C" p.6 | **UNKNOWN**: mode 1 with internal pull-ups, but no stock `i2c_register_board_info` on bus 2 (bus 0: 0x51/0x60 wheel; bus 1: 0x30 DAC, 0x58 amp, 0x36/0x50 camera leftovers) | no | no (`y2-i2c2-unused` gate) | unknown: a bus LK muxes with pull-ups is board evidence (re-graded 2026-12-14). Settled by a scan with the clock on, or the pull-up test | [stock-code] |
 | Keypad matrix | DCT KROW0-7/KCOL0-8; Tech Brief block diagram "8x8 keypad" p.11 | **WIRED**: KROW0 (74), KCOL0 (75), KCOL1 (167) plus KROW1 (92) and KCOL2 (168) are muxed. Stock `kpd_keymap` has only index 0 = KEY_VOLUMEDOWN and index 1 = KEY_VOLUMEUP | 2 keys | the same 2 keys (KP_MEM1 bit 0/1, `keypad.c`) | nothing more unless KP_MEM shows another populated position (KROW1/KCOL2 are probably template) | [stock-code, repo] |
-| DISP_PWM (GPIO90) and DISP_BLS PWM | DCT GPIO90 mode 1 | **UNKNOWN**: muxed as output. The stock cust LED table has only `lcd-backlight` with mode 3 (PMIC ISINK); red/green/blue/keyboard/button/jogball are all NONE (kernel `cust_led_list` 0xC0A00F38 and the LK table). PWM only reaches `mt_led_set_pwm`/`mt_backlight_set_pwm`, which this table never selects | no (backlight is ISINK) | no (BLS retired, `mm-clocks.c:205`) | nothing; **no indicator LEDs exist** | [stock-code] |
+| DISP_PWM (GPIO90) and DISP_BLS PWM | DCT GPIO90 mode 1 | **UNKNOWN**: muxed as output. The stock cust LED table has only `lcd-backlight` with mode 3 (PMIC ISINK); red/green/blue/keyboard/button/jogball are all NONE (kernel `cust_led_list` 0xC0A00F38 and the LK table). PWM only reaches `mt_led_set_pwm`/`mt_backlight_set_pwm`, which this table never selects | no (backlight is ISINK) | no (BLS retired, `mm-clocks.c:205`) | nothing; **stock drives no indicator LED**. Whether one is fitted (for example on the charger's CHRIND) was not checked | [stock-code] |
 | DSI_TE (GPIO113) | DCT mode 1 | UNKNOWN: muxed, input pull-down. Video-mode panels need no TE | no | no | only for a command-mode panel driver | [stock-code] |
 | JTAG (GPIO76-79) | DCT mode 1 JTMS/JTCK/JTDI/JTDO | UNKNOWN: left in JTAG mode, JTCK/JTDI pull-up (MTK template) | no | no | hardware debug, if test pads exist | [stock-code] + [inf] |
 | SoC AUXADC AUX_IN0/AUX_IN1 | Tech Brief §2.5.3.5, Table 2-13 p.42: ch0/1 external, ch2-11 NA, ch12-15 touch XM/XP/YP/YM; 12-bit, 0.05-1.45 V (Table 2-14) | **UNKNOWN**. Stock kernel: `IMM_GetOneChannelValue` is called only from `get_md_adc_val` (modem request), with sysfs debug and the calibration ioctl besides. The channel-name table that `IMM_get_adc_channel_num` searches is empty (no `ADC_RFTMP`/`ADC_FDD_*` strings, so the DWS defines no ADC channel). LK has no SoC AUXADC code at all (no 0x11001000 access; its `[AUXADC]` code is PMIC channel 7). The LCM ID is read over DSI | no | ch11 only, through the thermal controller (`thermal.c` reads DAT11 0x11001040) | a board-revision ID, **if** AUX_IN0/1 carry a divider. No stock evidence of one | [ds, stock-code] |
@@ -106,7 +110,7 @@ pull, the other modes, stock user, Y2Linux user, class.
 | AFE formats and rates | Tech Brief p.8: 8-48 kHz, 8/16-bit; MT6592 datasheet: external I2S up to 24-bit | WIRED | 16-bit | 24-bit work exists (hires worktree) | known area | [ds] |
 | Video decoder, Mali, idle states, thermal, CMDQ | Tech Brief p.8 | WIRED | yes | vdec (`vdec*.c`); Mali = **lima** (`CONFIG_DRM_LIMA=y` in production.config); dpidle/slidle/SODI tracked in `hardware-final-idle-evidence.md`. Stock has `spm_go_to_sodi`/`dpidle`/`slidle` and **no MCDI**. Two-sensor thermal plus PMIC temperature; CMDQ off (`MTK_CMDQ=n`), and stock uses it only for MDP/PQ | already covered, nothing new | [repo, stock-code] |
 | OTG (GPIO17 IDDIG, GPIO93 DRV_VBUS) | DCT | WIRED (DWS mode 4 IDDIG with pull-up; stock OTG code) | yes | not upstream (the usb-audio worktree has it) | known | [stock-code] |
-| Phone template pins | DCT | ABSENT in practice: SIM 29-34, BPI/BSI 50-73, camera 114/119/122/123/141-156, PMIC audio 26-28 are all muxed by the MTK template | leftovers | no | nothing | [stock-code] + [inf] |
+| Phone template pins | DCT | ABSENT in practice: SIM 29-34, BPI/BSI 50-73, camera 114/119/122/123/141-156 are all muxed by the MTK template. (PMIC audio 26-28 were also in this list until 2026-12-14: they carry the built-in microphone, AS-AUDIO-SOC A2) | leftovers | no | nothing | [stock-code] + [inf] |
 
 ## 3. Top candidates (unused by both, wired or likely)
 
@@ -134,6 +138,9 @@ pull, the other modes, stock user, Y2Linux user, class.
    that SPI 118 reaches Linux; small, debug value.
 
 ## 4. On-player checks (read-only first; `busybox devmem`)
+
+Y2Linux kernels are built without `CONFIG_DEVMEM`, so these need a small test module that does the same reads and
+writes, or a kernel built with `CONFIG_DEVMEM` (noted 2026-12-14).
 
 GPIO register layout:
 - DIR 0x10005000, PULLEN +0x100, PULLSEL +0x200, DOUT +0x400, DIN +0x500;
@@ -185,7 +192,8 @@ Invasive, last and with care: GPIO14/19 identification.
 - Tech Brief pin-mode table: none exists. Table 2-4 lists primary names only; `MT6582.fig` supplies the modes.
 - Board-revision ID in stock software: nothing reads an AUXADC channel or ID GPIO in the kernel, LK or modem table
   (`GPIO_MD_TEST` only). The DWS is identical in every release.
-- Indicator LEDs: the cust LED table has only the PMIC ISINK backlight.
+- Indicator LEDs driven by stock: none. The cust LED table has only the PMIC ISINK backlight. (Whether an LED is
+  fitted is not checked.)
 - GCPU: not on this SoC. PWM, SPI0, UART1-3 and MSDC2: no pin muxed. IrDA/HDMI pins: none in the DCT.
 - MCDI: not in the MT6582 stock kernel (dpidle/slidle/SODI only, already tracked by Y2Linux).
 - WMT GPIOs: `wmt_plat_gps_sync_ctrl` is a stub, the GPS LNA is "not defined" and I2S control only prints.

@@ -9,7 +9,7 @@ Scripts written: `tools/elfsym.py` (ELF dynsym and data dump), `tools/dexcallers
 `tools/dexmeth.py` (one dex method, annotated), `tools/cpiogrep.py` (grep an MTK ramdisk). Disassembly kept in
 `work/radio/dis_*.txt`.
 
-## R1 GPS: GPS cannot work on stock, and the RF front end is probably not fitted
+## R1 GPS: GPS cannot work on stock; whether the RF front end is fitted is unknown
 
 **Userspace: GPS is compiled out (config, certain).**
 - `/system/lib/hw/gps.default.so` is an empty stub: 5,032 B, `.text` is 0x5c bytes, and its only dynamic symbols are
@@ -41,9 +41,11 @@ Scripts written: `tools/elfsym.py` (ELF dynsym and data dump), `tools/dexcallers
 `installed-files.txt` has the same 5,032 B stub `gps.default.so`, no `mnld`, and an 80 B `WMT_SOC.cfg`. Code search
 of updater-ce-neo finds no GPS work.
 
-**Verdict: likely not fitted (inferred). The software is certainly absent.** MT6627 has a GPS RF block. But no GPS
-user software, no LNA GPIO and an empty HAL fit a board without a GPS antenna or SAW path. The firmware cannot show
-whether those parts are on the board.
+**Verdict: the software is certainly absent; the RF front end is unknown.** MT6627 has a GPS RF block. No GPS user
+software, no LNA GPIO and an empty HAL fit a board without a GPS antenna or SAW path. But the firmware cannot show
+whether those parts are on the board. (Re-graded 2026-12-14: this said "likely not fitted". It rested only on stock
+software, the same kind of evidence that wrongly ruled out the microphone. See HW-FINDINGS.md, "Absence claims,
+re-graded". No public Y2 board photo turned up.)
 
 **Y2Linux.** Powering the block on is small, about 60–120 lines:
 - add `Y2_CONN_GPS 2` to `y2_wmt_function` (wmt.c:165 rejects it today);

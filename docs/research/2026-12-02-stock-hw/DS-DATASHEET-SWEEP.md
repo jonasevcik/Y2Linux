@@ -3,7 +3,9 @@
 The first pass (HW-FINDINGS.md, posted as SchulzCode/Y2Linux#172) looked for what stock uses and Y2Linux doesn't.
 This pass starts from the chip datasheets and asks two questions for each feature: is it wired on the Y2 board, and
 does anyone use it? A datasheet feature counts as a finding only when board evidence backs it: a pin-mux setting, a
-powered rail, a stock driver, or a Y2Linux capture. **Nothing ran on a player.**
+powered rail, a stock driver, or a Y2Linux capture. **Nothing ran on a player.** (The microphone was later tested on
+a player, 2026-12-13. On 2026-12-14 the absence claims were re-graded in HW-FINDINGS.md, and the I2C2 and LED
+lines below were corrected.)
 
 Detail files:
 - [DS-PMIC.md](DS-PMIC.md): MT6323.
@@ -32,7 +34,8 @@ Sources:
   - The tables are byte-identical in all six LK images, so pin settings can't tell board revisions apart.
 - **DRAM** is the LPDDR3 die of a Samsung eMCP. The preloader's EMI table pairs both Y2 eMMC names (FNX2MB, FN62MB)
   with one 1 GiB LPDDR3 rank. The part is likely KMFNX0012M / KMFN60012M [inf from Samsung naming].
-- **No indicator LEDs.** The stock LED table has only the LCD backlight, on all four PMIC current sinks.
+- **No indicator LED that stock drives.** The stock LED table has only the LCD backlight, on all four PMIC current
+  sinks. Whether an LED is fitted, for example one the charger lights by itself, was not checked.
 - **No battery thermistor** [inf]. Y2Linux logged BATON for nearly four weeks; it stayed within 0.22 mV while the
   PMIC die went from 33 to 50 °C. An NTC would move about 190 LSB/K. So hardware cell-temperature protection isn't
   possible on this board. Stock also clears the PMIC's battery-hot cutoff.
@@ -101,8 +104,11 @@ After 1.0, or larger:
 - **FM transmit:** the MT6627 is receive-only.
 - **5 GHz Wi-Fi:** absent.
 - **eMMC HS400:** no data-strobe pin.
-- **GCPU:** not on this SoC. **PWM, SPI0, UART1–3, MSDC2:** no pins muxed. **I2C2:** muxed, but no device.
-- **The MT6323 speaker amp and DAC path:** not wired (the board uses the CS43131 and AW87559). (Corrected
+- **GCPU:** not on this SoC. **PWM, SPI0, UART1–3, MSDC2:** no pins muxed.
+- **I2C2:** muxed with pull-ups, but stock registers no device on it. Whether one is fitted is unknown (re-graded
+  2026-12-14; DS-SOC).
+- **The MT6323 speaker amp and DAC path:** unused; the CS43131 feeds the jack and the AW87559 speaker amp, so the
+  MT6323 outputs are likely not wired [inf]. (Corrected
   2026-12-13: the codec's ADC uplink is wired, to the built-in mic; see AS A2.)
 - **A spare current sink for an LED:** none.
 - **No charger die-temperature foldback in silicon:** only a 125 °C interrupt and a 150 °C power-down.
@@ -115,6 +121,9 @@ After 1.0, or larger:
   for one-ear listening needs a software sum.
 
 ## On-player checks, in order (read-only first)
+Y2Linux kernels have no `devmem`, so the GPIO and MMIO reads below need a test module. `tools/hw-probe.sh` covers
+the PMIC and I2C reads from userspace.
+
 1. PMIC backlight registers (DS-PMIC check 1). This decides whether #1 is a fix.
 2. SD detect: GPIO3 level with the card in and out (DS-SOC check 2).
 3. Amp chip ID, AW or OCA (DS-PERIPH).

@@ -120,8 +120,8 @@ armed, plus an [inferred] step from there to "physically absent". The inference 
 - **Why the static reading missed it.** The KK audio HAL writes the codec registers itself, through the AudDrv ioctls,
   and only when a capture stream opens. No boot or init code arms the uplink. The stock launcher's only recorder is FM,
   so nothing in stock ever opened the mic.
-- **Likely path** [inferred, not checked on a player]:
-  - MT6323 AU_VIN0/1/2 (+ MICBIAS) → PGA → ADC → the PMIC's `ABB_AFE` uplink;
+- **Path** [lab, 2026-12-13: a test module on a Y2 running Y2Linux, insmod only, nothing flashed]:
+  - MT6323 AU_VIN0, the main-mic input (+ MICBIAS) → PGA → ADC → the PMIC's `ABB_AFE` uplink;
   - → AUD_CLK/AUD_MISO/AUD_MOSI (GPIO 26–28, mode 1 from LK);
   - → MT6582 AFE ADDA UL → I03/I04 → O09/O10 → VUL memif.
 - **Register sequence:** a GPL-2.0 MediaTek kernel for MT8127 + MT6323 (`bq/aquaris-M10`,
@@ -129,10 +129,22 @@ armed, plus an [inferred] step from there to "physically absent". The inference 
   - `mt_soc_codec_63xx.c` `TurnOnADcPowerACC`: PMIC 0x700–0x710 and the 0x4000 `ABB_AFE` block;
   - `mt_soc_afe_control.c` `SetI2SAdcIn`/`SetI2SAdcEnable`: AFE 0x114–0x13C;
   - its AFE interconnect table matches Y2Linux's DL1 and FM routes bit for bit.
-- **Not known yet:** which AU_VIN input the mic is on, whether it needs MICBIAS, and the gain that stock uses.
+- **Lab results** (16 kHz captures in a quiet room and with speech at 20–30 cm):
+  - The mic is on input 0 (`AUDTOP_CON0[3:0] = 0`). Inputs 1 and 4 read flat, with or without bias, with no
+    headset plugged in.
+  - It needs MICBIAS (`AUDTOP_CON8` bit 3): it is an electret capsule, and without bias the input sits at the rail.
+  - It is mono, on the left ADC channel. The right channel carries nothing.
+  - Gain: +24 dB (PGA index 5) gives speech peaks of about 1650 and leaves about 26 dB of headroom. Classy's
+    levels on stock are higher, so the stock HAL probably adds digital gain.
+  - A constant DC offset of about −96 remains (no uplink high-pass filter is set), so software removes it.
+  - The VUL DMA pointer advanced at exactly 16 kHz × 4 bytes a second. Mono mode works at 8, 16, 32 and 48 kHz.
+  - GPIO 26–28 are already in mode 1 from LK, so a driver needs no pin setup.
+- A capture driver built on this is on the fork branch `voice-search` (`docs/knowledge/microphone.md`), not
+  upstream.
 
-What is still right below: there is no analog line input and no headset mic. The only line-level input is FM, as I2S
-inside the SoC from the MT6627 ("Y2 FM Capture" in Y2Linux).
+What still stands below: there is no analog line input. The only line-level input is FM, as I2S inside the SoC from
+the MT6627 ("Y2 FM Capture" in Y2Linux). A **headset mic is unknown** (re-graded 2026-12-14): stock could never use
+one, but the lab measured input 1 only with no headset plugged in. See HW-FINDINGS.md, "Absence claims, re-graded".
 
 - **audio_policy.conf** is the unmodified generic MTK/goldfish template. It lists EARPIECE, BUILTIN_MIC, BACK_MIC,
   MATV, VOICE_CALL and FM, so it is no wiring evidence. factory.ini is the generic MTK list too (GPS, NFC, SIM).
@@ -152,14 +164,18 @@ inside the SoC from the MT6627 ("Y2 FM Capture" in Y2Linux).
     (`mt_eint_registration(16, 8)`).
   - The ACCDET interrupt enable (INT_CON0 0x166 bit2, set through 0x168=4) and ACCDET_EN (0x77C) are written only in
     `accdet_eint_work_callback@c05626fc`. That work is queued only from the missing EINT path.
-  - **ACCDET is therefore never armed.** Headset-mic or key detection on MT6323 ACCDET/MICBIAS1 never runs, which
-    fits a 3-pole jack wired to the CS43131 tip-sense only.
+  - **ACCDET is therefore never armed.** Headset-mic or key detection on MT6323 ACCDET/MICBIAS1 never runs. That
+    fits a 3-pole jack wired to the CS43131 tip-sense only, but doesn't prove it [inferred].
+  - Rechecked 2026-12-14: stock's jack driver reports every plug as switch state 2, Android's "headphones, no mic"
+    (`cs43131_hp_switch_to_hp`, `cs43131_i2c_probe`, `cs43131_force_unplug_restore`). So stock Android never routes
+    a recording to the jack, whatever the jack is wired to.
 - **Kernel AudDrv** (the old ioctl driver; the HAL writes the registers): `AudDrv_ADC_Clk_On`, `AudDrv_Linein_Clk_On`
   and `Auddrv_UL_Interrupt_Handler` exist. They are generic, but the HAL uses them for the built-in mic (above).
 - MT6323 has AU_VIN0/1/2 and MICBIAS0/1 balls [datasheet]. No stock code routes them at boot; the HAL selects one at
-  record time.
-- Y2Linux work: a capture driver for the MT6323 uplink + AFE VUL. Today Y2Linux's pwrap regmap can't read the 0x4000
-  `ABB_AFE` block, and its PMIC write list has no AUDTOP/ABB_AFE fields.
+  record time. The built-in mic is on AU_VIN0 [lab].
+- Y2Linux work: a capture driver for the MT6323 uplink + AFE VUL. On upstream `main`, Y2Linux's pwrap regmap can't
+  read the 0x4000 `ABB_AFE` block, and its PMIC write list has no AUDTOP/ABB_AFE fields. The `voice-search` branch
+  adds both.
 
 ---
 
@@ -297,8 +313,10 @@ inside the SoC from the MT6627 ("Y2 FM Capture" in Y2Linux).
 3. PMIC through the Y2Linux pwrap regmap debugfs, if exposed: read 0x077A, 0x077C, 0x0166 (expect ACCDET_EN=0 and
    INT_CON0 bit2=0) and RTC 0x801C, 0x802C, 0x802E, 0x8030, 0x8032. AL_HOU[15:8] should hold the last stock SOC on a
    unit fresh from stock.
-4. eFuse HRID: `busybox devmem 0x10206140 32; busybox devmem 0x10206144 32`. EFUSE clock is on, since thermal reads
-   0x10206100. Compare two units, and compare `sha1(w0w1w0w1)` with stock `/proc/rid` if a stock unit is available.
+4. eFuse HRID (Y2Linux kernels have no `devmem`, so this needs a read-only test module, or a kernel built with
+   `CONFIG_DEVMEM`): `busybox devmem 0x10206140 32; busybox devmem 0x10206144 32`. EFUSE clock is on, since
+   thermal reads 0x10206100. Compare two units, and compare `sha1(w0w1w0w1)` with stock `/proc/rid` if a stock unit
+   is available.
 5. TRNG (needs the clock on first, so not read-only: an unclocked read may hang): with INFRA PDN0 bit13 enabled,
    `devmem 0x1020F000 32` (CTRL); set bit0, poll bit31, read `0x1020F008` several times and check that the values
    change. Then run `rngtest`.

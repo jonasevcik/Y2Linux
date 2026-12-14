@@ -23,6 +23,7 @@ Small offline readers used for these notes. Python 3 standard library, except `d
 | `custled.py`, `lcmtab.py` | Dump the stock LED table and the panel init tables |
 | `mtcdec.py` | Decodes the stock thermal `.conf` files |
 | `dspage.sh` | Fetches single page images of the MT6323L datasheet from archive.org |
+| `hw-probe.sh` | Not an offline reader: a read-only probe to run on a Y2 with Y2Linux (PMIC registers through debugfs, I2C read-probes, Bluetooth LE). Added 2026-12-14, not yet run on a player; see its header |
 
 `lk.sh` and `dspage.sh` expect `S` to point at a work directory holding `venv/`, `tools/` and `dl/<release>/`.
 

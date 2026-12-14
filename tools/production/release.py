@@ -44,9 +44,13 @@ from pathlib import Path
 PROJECT = Path(__file__).resolve().parents[2]
 REBORN = PROJECT.parent / 'Y2Reborn'
 OUT = PROJECT / 'out'
-REPO = 'SchulzCode/Y2Linux'
-KEY = Path.home() / '.local/share/y2linux/signing/platform-v1-release-20261015.key'
-KEY_ID = 'platform-v1-release-20261015'
+# ffwd: the release line of the fork; every upstream-specific value can be set from the environment.
+REPO = os.environ.get('Y2_RELEASE_REPO', 'jonasevcik/Y2Linux')
+KEY = Path(os.environ.get('Y2_SIGNING_KEY', Path.home() / '.local/share/y2linux/signing/ffwd-release.key'))
+KEY_ID = os.environ.get('Y2_SIGNING_KEY_ID', 'ffwd-release-20261214')
+TAG_PREFIX = os.environ.get('Y2_TAG_PREFIX', 'ffwd-')
+PUSH_REMOTE = os.environ.get('Y2_PUSH_REMOTE', 'fork')
+PUSH_BRANCH = os.environ.get('Y2_PUSH_BRANCH', 'ffwd')
 STOCK = Path(os.environ.get('Y2_STOCK_PACKAGE', '/home/luca/Dokumente/Code/Y2Player/y2_v3.2.0_FM-20260813'))
 WORKSPACE = OUT / 'build'
 # The platform/Reborn contract types (docs/planning/PLATFORM-RUST-PORT-PLAN.md §4): Y2Linux holds the crate,
@@ -123,12 +127,12 @@ def bump(args):
     release = PROJECT / 'tools/production/release.json'
     identity = json.loads(release.read_text())
     old = identity['release_version']
-    if not re.fullmatch(r'\d+\.\d+\.\d+(-[a-z]+\.\d+(\.\d+)*)?', args.version):
-        raise SystemExit('version must look like 1.0.0, 1.0.0-beta.3, 1.0.0-beta.4.1 or 1.0.0-beta.9.2.1')
+    if not re.fullmatch(r'\d+\.\d+\.\d+(-[a-z]+\.\d+(\.\d+)*)?(-ffwd\.\d+)?', args.version):
+        raise SystemExit('version must look like 1.0.0, 1.0.0-beta.3, 1.0.0-beta.9.2.1 or 1.0.0-beta.9.3.69-ffwd.1')
     prefix, minor = identity['rootfs_version'].rsplit('.', 1)
     identity.update(release_version=args.version,
                     rootfs_version=f'{prefix}.{int(minor) + 1}',
-                    build_id='Y2LINUX-' + re.sub(r'-([A-Z]+)\.(\d+(\.\d+)*)$', r'-\1-\2', args.version.upper()),  # Y2LINUX-1.0.0-BETA-3, -BETA-4.1, -BETA-9.2.1
+                    build_id='Y2LINUX-' + re.sub(r'-([A-Z]+)\.(\d+(\.\d+)*)', r'-\1-\2', args.version.upper()),  # Y2LINUX-1.0.0-BETA-3, -BETA-9.2.1, -BETA-9.3.69-FFWD-1
                     update_sequence=args.sequence or identity['update_sequence'] + 100)
     release.write_text(json.dumps(identity, indent=2) + '\n')
     config = PROJECT / 'kernel/config/production.config'
@@ -658,7 +662,7 @@ def publish(args):
         raise SystemExit('publishing is outward-facing: pass --yes once the owner said to publish')
     release = OUT / f'release-{args.label}'
     summary = json.loads((release / 'summary.json').read_text())
-    tag = f'baseline-{args.label}'
+    tag = f'{TAG_PREFIX}{args.label}'
     for repo in (PROJECT, REBORN):
         if git(repo, 'status', '--porcelain'):
             raise SystemExit(f'{repo.name}: uncommitted changes')
@@ -689,7 +693,8 @@ def publish(args):
         if subprocess.run(['git', 'rev-parse', '-q', '--verify', f'refs/tags/{tag}'], cwd=repo,
                           capture_output=True).returncode:
             subprocess.run(['git', 'tag', '-a', tag, '-m', message], cwd=repo, check=True)
-        subprocess.run(['git', 'push', 'origin', 'main', tag], cwd=repo, check=True)
+        subprocess.run(['git', 'push', '--force-with-lease', PUSH_REMOTE, f'HEAD:refs/heads/{PUSH_BRANCH}', tag],
+                       cwd=repo, check=True)
     subprocess.run(['gh', 'release', 'create', tag, '-R', REPO, '--title', args.title, '--notes-file', notes_file,
                     '--latest', *upload], check=True)
     served_manifest = subprocess.run(['curl', '-sSL', f'https://github.com/{REPO}/releases/latest/download/manifest.json'],

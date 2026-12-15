@@ -104,13 +104,21 @@ static int wrap_reg_write(void *context, unsigned reg, unsigned val)
 	writel(BIT(31) | ((reg >> 1) << 16) | (val & 0xffff), w->base + 0x9c);
 	return y2_pwrap_wait(&io, &state, 0);
 }
+/* 0x4000..0x402e: the ABB_AFE audio block, read only by the microphone
+ * codec (kernel/audio/y2-mt6323-mic.c) while it holds the PMIC audio clock. */
+static bool wrap_abb_afe(unsigned reg)
+{
+	return reg >= 0x4000 && reg <= 0x402e;
+}
 static bool wrap_readable(struct device *dev, unsigned reg)
 {
-	return !(reg & 1) && (reg <= 0xffe || (reg >= 0x8000 && reg <= 0x803e));
+	return !(reg & 1) && (reg <= 0xffe || wrap_abb_afe(reg) || (reg >= 0x8000 && reg <= 0x803e));
 }
 static bool wrap_precious(struct device *dev, unsigned reg)
 {
-	return reg == 0x8002; /* RTC_IRQ_STA clears on read; exclude debugfs dumps. */
+	/* RTC_IRQ_STA clears on read. ABB_AFE is clocked by the PMIC audio clock,
+	 * off while the microphone is idle. Both stay out of debugfs dumps. */
+	return reg == 0x8002 || wrap_abb_afe(reg);
 }
 static const struct regmap_config wrap_config = {
     .reg_bits = 16,

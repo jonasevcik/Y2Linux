@@ -49,6 +49,11 @@ static inline int y2_stp_header(const unsigned char *p, unsigned *channel,
  * prefix here; STP must validate and consume the entire frame and CRC first.
  * Do not apply the donor's unconditional opcode-0x14 result-check bypass. */
 #define Y2_WMT_RF_RESULT_SIZE 630
+/* The chip's thermal reading (WMT opcode 0x11): a sign bit and a magnitude. */
+static inline int y2_wmt_celsius(unsigned raw)
+{
+	return raw & 0x80 ? -(int)(raw & 0x7f) : (int)(raw & 0x7f);
+}
 static inline int y2_wmt_rf_result(unsigned chip, unsigned hvr, unsigned fvr,
 				   const unsigned char *p, unsigned size)
 {

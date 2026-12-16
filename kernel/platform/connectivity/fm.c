@@ -6,7 +6,10 @@
  * chip as 32 kHz master I2S into the AFE, which captures it (mt6582-afe.c).
  * Interface: root-only sysfs group "fm" on the connectivity device. One
  * mutex owns every chip operation; a scan or seek is a bounded loop of
- * soft-mute tunes and can be aborted without that mutex. No RDS yet. */
+ * soft-mute tunes and can be aborted without that mutex. RDS is off until
+ * "rds" is written; the last groups are kept raw, for userspace to decode.
+ * "mono" forces mono, "band" is the lower band limit, "chip_temp" the combo
+ * chip's sensor. */
 #include <linux/delay.h>
 #include <linux/firmware.h>
 #include <linux/jiffies.h>
@@ -19,6 +22,7 @@
 #define Y2_FM_STATIONS 64
 #define Y2_FM_WAIT_S 3
 #define Y2_FM_SM_TUNE_S 6
+#define Y2_FM_RDS_KEEP 64      /* a power of two: about 5 s of RDS */
 
 struct y2_fm {
 	struct y2_conn *c;
@@ -30,11 +34,32 @@ struct y2_fm {
 	struct y2_fm_pkt tx;
 	bool powered, lost;
 	unsigned khz, chip, rom, patch;
+	unsigned low;      /* lower band limit, kHz */
+	bool mono;         /* forced; set again at every power-on */
 	int error;
 	atomic_t abort, progress;
 	unsigned stations, station_khz[Y2_FM_STATIONS];
 	int station_dbm[Y2_FM_STATIONS];
+	/* Under events_lock: groups received, and where this station began. */
+	unsigned rds_next, rds_from;
+	struct y2_fm_rds_group rds[Y2_FM_RDS_KEEP];
 };
+
+static void fm_rds_store(struct y2_fm *fm, const unsigned char *payload, unsigned size)
+{
+	for (unsigned i = 0; i < y2_fm_rds_groups(size); i++)
+		fm->rds[fm->rds_next++ % Y2_FM_RDS_KEEP] = y2_fm_rds_at(payload, i);
+}
+
+/* A new station: groups of the one before are no longer shown. */
+static void fm_rds_forget(struct y2_fm *fm)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&fm->events_lock, flags);
+	fm->rds_from = fm->rds_next;
+	spin_unlock_irqrestore(&fm->events_lock, flags);
+}
 
 /* Called by STP with its receive lock held (BTIF threaded IRQ). */
 void y2_fm_receive(struct y2_conn *c, const unsigned char *p, unsigned size)
@@ -55,7 +80,8 @@ void y2_fm_receive(struct y2_conn *c, const unsigned char *p, unsigned size)
 		else if (e.op == Y2_FM_OP_SOFT_MUTE_TUNE && e.bits) {
 			memset(fm->cqi, 0, sizeof(fm->cqi));
 			memcpy(fm->cqi, e.payload, min_t(unsigned, e.size, sizeof(fm->cqi)));
-		}
+		} else if (e.op == Y2_FM_OP_RDS_DATA)
+			fm_rds_store(fm, e.payload, e.size);
 		fm->events |= e.bits;
 		p += used; size -= used;
 	}
@@ -312,6 +338,24 @@ static int fm_volume(struct y2_fm *fm, unsigned level)
 {
 	return fm_write(fm, Y2_FM_REG_VOLUME, y2_fm_volume[min(level, 15U)]);
 }
+/* mt6627_RDS_enable / RDS_disable. */
+static int fm_rds(struct y2_fm *fm, bool on)
+{
+	int ret = on ? fm_write(fm, Y2_FM_REG_RDS_CFG0, 0x0006) : 0;
+
+	return ret ? ret : fm_set_bits(fm, Y2_FM_REG_MAIN_CTRL, on ? Y2_FM_RDS_BIT : 0,
+				       (unsigned short)~Y2_FM_RDS_BIT);
+}
+/* mt6627_SetMonoStereo: forced mono, or stereo whenever the signal has it. */
+static int fm_set_mono(struct y2_fm *fm, bool mono)
+{
+	int ret = fm_top_write(fm, 0x50, 0x7);
+
+	if (!ret) ret = fm_set_bits(fm, Y2_FM_REG_STEREO, mono ? Y2_FM_FORCE_MONO : 0,
+				    (unsigned short)~Y2_FM_FORCE_MONO);
+	if (!ret) ret = fm_top_write(fm, 0x50, 0xf);
+	return ret;
+}
 /* mt6627_pre_search / restore_search: audio out off during a search. */
 static int fm_pre_search(struct y2_fm *fm)
 {
@@ -376,8 +420,10 @@ static int fm_power_on(struct y2_fm *fm)
 	fm->powered = true;
 	ret = fm_power_up_seq(fm, patch, coeff);
 	if (!ret) ret = fm_tune(fm, fm->khz);
+	if (!ret && fm->mono) ret = fm_set_mono(fm, true);
 	if (!ret) ret = fm_volume(fm, 15);
 	if (!ret) ret = fm_mute(fm, false);
+	fm_rds_forget(fm);
 	if (ret) {
 		dev_err(fm->c->dev, "FM power-up failed: %d chip=%04x rom=%u\n", ret, fm->chip, fm->rom);
 		if (!READ_ONCE(fm->lost) && fm_power_down_seq(fm))
@@ -421,15 +467,15 @@ static int fm_usable(struct y2_fm *fm)
  * Returns the first valid channel or 0. Audio is off while it runs. */
 static unsigned fm_search(struct y2_fm *fm, unsigned start, int step, int *dbm)
 {
-	unsigned span = (Y2_FM_KHZ_MAX - Y2_FM_KHZ_MIN) / abs(step) + 1, khz = start;
+	unsigned low = fm->low, span = (Y2_FM_KHZ_MAX - low) / abs(step) + 1, khz = start;
 	int raw;
 	bool valid;
 
 	for (unsigned i = 1; i < span && !atomic_read(&fm->abort); i++) {
 		int next = (int)khz + step;
 
-		if (next > Y2_FM_KHZ_MAX) next = Y2_FM_KHZ_MIN;
-		if (next < Y2_FM_KHZ_MIN) next = Y2_FM_KHZ_MAX - (Y2_FM_KHZ_MAX - Y2_FM_KHZ_MIN) % abs(step);
+		if (next > Y2_FM_KHZ_MAX) next = low;
+		if (next < (int)low) next = Y2_FM_KHZ_MAX - (Y2_FM_KHZ_MAX - low) % abs(step);
 		khz = next;
 		if (fm_soft_mute_tune(fm, y2_fm_unit(khz), &raw, &valid))
 			return 0;
@@ -471,20 +517,28 @@ static ssize_t frequency_show(struct device *dev, struct device_attribute *attr,
 {
 	return sysfs_emit(buf, "%u\n", ((struct y2_conn *)dev_get_drvdata(dev))->fm->khz);
 }
+/* Tune now, or at the next power-on. Under fm->lock. */
+static int fm_go(struct y2_fm *fm, unsigned khz)
+{
+	int ret = fm->powered ? fm_usable(fm) : 0;
+
+	if (!ret && fm->powered)
+		ret = fm_tune(fm, khz);
+	else if (!ret)
+		fm->khz = khz;
+	fm_rds_forget(fm);
+	return ret;
+}
 static ssize_t frequency_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t n)
 {
 	struct y2_fm *fm = ((struct y2_conn *)dev_get_drvdata(dev))->fm;
 	unsigned khz;
 	int ret;
 
-	if (kstrtouint(buf, 10, &khz) || !y2_fm_khz_valid(khz))
+	if (kstrtouint(buf, 10, &khz))
 		return -EINVAL;
 	mutex_lock(&fm->lock);
-	ret = fm->powered ? fm_usable(fm) : 0;
-	if (!ret && fm->powered)
-		ret = fm_tune(fm, khz);
-	else if (!ret)
-		fm->khz = khz;      /* applied at the next power-on */
+	ret = y2_fm_khz_valid(khz, fm->low) ? fm_go(fm, khz) : -EINVAL;
 	fm->error = ret;
 	mutex_unlock(&fm->lock);
 	return ret ? ret : n;
@@ -525,6 +579,7 @@ static ssize_t seek_store(struct device *dev, struct device_attribute *attr, con
 	if (!ret) ret = fm_restore_search(fm);
 	if (!ret) ret = fm_tune(fm, found ? found : from);
 	if (!ret && !found) ret = atomic_read(&fm->abort) ? -ECANCELED : -ENOENT;
+	fm_rds_forget(fm);
 	fm->error = ret;
 	mutex_unlock(&fm->lock);
 	return ret ? ret : n;
@@ -552,7 +607,7 @@ static ssize_t scan_store(struct device *dev, struct device_attribute *attr, con
 	ret = fm_usable(fm);
 	from = fm->khz;
 	if (!ret) ret = fm_pre_search(fm);
-	for (khz = Y2_FM_KHZ_MIN; !ret && khz <= Y2_FM_KHZ_MAX; khz += step) {
+	for (khz = fm->low; !ret && khz <= Y2_FM_KHZ_MAX; khz += step) {
 		if (atomic_read(&fm->abort)) {
 			ret = -ECANCELED;
 			break;
@@ -562,7 +617,7 @@ static ssize_t scan_store(struct device *dev, struct device_attribute *attr, con
 			fm->station_khz[count] = khz;
 			fm->station_dbm[count++] = y2_fm_rssi_dbm(raw & 0x3ff);
 		}
-		atomic_set(&fm->progress, (khz - Y2_FM_KHZ_MIN) * 100 / (Y2_FM_KHZ_MAX - Y2_FM_KHZ_MIN));
+		atomic_set(&fm->progress, (khz - fm->low) * 100 / (Y2_FM_KHZ_MAX - fm->low));
 	}
 	if (!READ_ONCE(fm->lost) && fm->powered) {
 		int restore = fm_restore_search(fm);
@@ -573,6 +628,7 @@ static ssize_t scan_store(struct device *dev, struct device_attribute *attr, con
 	if (ret != -ECANCELED && !ret)
 		fm->stations = count;
 	atomic_set(&fm->progress, 100);
+	fm_rds_forget(fm);
 	fm->error = ret;
 	mutex_unlock(&fm->lock);
 	return ret ? ret : n;
@@ -590,6 +646,107 @@ static ssize_t scan_show(struct device *dev, struct device_attribute *attr, char
 }
 static DEVICE_ATTR_RW(scan);
 
+/* Write 1 or 0 to switch RDS on or off (the tuner must be on). Read: one
+ * "sequence A B C D good-blocks" line per group of this station, oldest first. */
+static ssize_t rds_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t n)
+{
+	struct y2_fm *fm = ((struct y2_conn *)dev_get_drvdata(dev))->fm;
+	bool on;
+	int ret;
+
+	if (kstrtobool(buf, &on))
+		return -EINVAL;
+	mutex_lock(&fm->lock);
+	ret = fm_usable(fm);
+	if (!ret) ret = fm_rds(fm, on);
+	fm->error = ret;
+	mutex_unlock(&fm->lock);
+	return ret ? ret : n;
+}
+static ssize_t rds_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct y2_fm *fm = ((struct y2_conn *)dev_get_drvdata(dev))->fm;
+	unsigned long flags;
+	unsigned seq;
+	int len = 0;
+
+	spin_lock_irqsave(&fm->events_lock, flags);
+	seq = fm->rds_next - fm->rds_from > Y2_FM_RDS_KEEP ? fm->rds_next - Y2_FM_RDS_KEEP : fm->rds_from;
+	for (; seq != fm->rds_next; seq++) {
+		const struct y2_fm_rds_group *g = &fm->rds[seq % Y2_FM_RDS_KEEP];
+
+		len += sysfs_emit_at(buf, len, "%u %04x %04x %04x %04x %x\n", seq, g->block[0],
+				     g->block[1], g->block[2], g->block[3], g->good);
+	}
+	spin_unlock_irqrestore(&fm->events_lock, flags);
+	return len;
+}
+static DEVICE_ATTR_RW(rds);
+
+/* 1 forces mono, 0 leaves it to the signal; kept while the tuner is off. */
+static ssize_t mono_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t n)
+{
+	struct y2_fm *fm = ((struct y2_conn *)dev_get_drvdata(dev))->fm;
+	bool on;
+	int ret;
+
+	if (kstrtobool(buf, &on))
+		return -EINVAL;
+	mutex_lock(&fm->lock);
+	ret = fm->powered ? fm_usable(fm) : 0;
+	if (!ret && fm->powered)
+		ret = fm_set_mono(fm, on);
+	if (!ret)
+		fm->mono = on;
+	fm->error = ret;
+	mutex_unlock(&fm->lock);
+	return ret ? ret : n;
+}
+static ssize_t mono_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%u\n", ((struct y2_conn *)dev_get_drvdata(dev))->fm->mono);
+}
+static DEVICE_ATTR_RW(mono);
+
+/* The lower band limit in kHz, 87500 or 76000. A station below a raised limit
+ * moves up to it. */
+static ssize_t band_store(struct device *dev, struct device_attribute *attr, const char *buf, size_t n)
+{
+	struct y2_fm *fm = ((struct y2_conn *)dev_get_drvdata(dev))->fm;
+	unsigned low;
+	int ret = 0;
+
+	if (kstrtouint(buf, 10, &low) || (low != Y2_FM_KHZ_MIN && low != Y2_FM_KHZ_MIN_WIDE))
+		return -EINVAL;
+	mutex_lock(&fm->lock);
+	fm->low = low;
+	if (fm->khz < low)
+		ret = fm_go(fm, low);
+	fm->error = ret;
+	mutex_unlock(&fm->lock);
+	return ret ? ret : n;
+}
+static ssize_t band_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%u\n", ((struct y2_conn *)dev_get_drvdata(dev))->fm->low);
+}
+static DEVICE_ATTR_RW(band);
+
+/* The combo chip's sensor in whole degrees C, only with the tuner on. */
+static ssize_t chip_temp_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct y2_fm *fm = ((struct y2_conn *)dev_get_drvdata(dev))->fm;
+	int celsius = 0, ret;
+
+	mutex_lock(&fm->lock);
+	ret = fm_usable(fm);
+	if (!ret)
+		ret = y2_wmt_temperature(fm->c, &celsius);
+	mutex_unlock(&fm->lock);
+	return ret ? ret : sysfs_emit(buf, "%d\n", celsius);
+}
+static DEVICE_ATTR_RO(chip_temp);
+
 /* Lock-free: readable while a scan or seek holds the chip. */
 static ssize_t state_show(struct device *dev, struct device_attribute *attr, char *buf)
 {
@@ -604,7 +761,8 @@ static DEVICE_ATTR_RO(state);
 
 static struct attribute *fm_attrs[] = {
 	&dev_attr_power.attr, &dev_attr_frequency.attr, &dev_attr_signal.attr,
-	&dev_attr_seek.attr, &dev_attr_scan.attr, &dev_attr_state.attr, NULL,
+	&dev_attr_seek.attr, &dev_attr_scan.attr, &dev_attr_state.attr, &dev_attr_rds.attr,
+	&dev_attr_mono.attr, &dev_attr_band.attr, &dev_attr_chip_temp.attr, NULL,
 };
 static umode_t fm_mode(struct kobject *kobj, struct attribute *attr, int index)
 {
@@ -624,7 +782,7 @@ int y2_fm_probe(struct platform_device *pdev, struct y2_conn *c)
 	mutex_init(&fm->lock);
 	spin_lock_init(&fm->events_lock);
 	init_waitqueue_head(&fm->wait);
-	fm->khz = Y2_FM_KHZ_MIN;
+	fm->khz = fm->low = Y2_FM_KHZ_MIN;
 	c->fm = fm;
 	return devm_device_add_group(&pdev->dev, &fm_group);
 }

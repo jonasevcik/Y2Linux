@@ -174,6 +174,7 @@
     };
     sound { compatible = "innioasis,y2-audio";
         mediatek,platform = <&afe>; audio-codec = <&dac>; audio-amp = <&amp>;
+        audio-mic = <&mic>; /* built-in microphone, MT6323 ADC uplink */
         vgp2-supply = <&vgp2>; /* 27: held unless vgp2_idle_off=Y */
     };
     /* #28: the motor as a force-feedback input ("regulator-haptic"): a rumble
@@ -367,6 +368,7 @@
                 wakeup-source;
             };
             backlight: backlight { compatible = "innioasis,y2-backlight"; };
+            mic: audio-codec { compatible = "innioasis,y2-mt6323-mic"; };
             regulators { compatible = "mediatek,mt6323-regulator";
                 vcn18: ldo_vcn18 { regulator-name = "vcn18";
                     regulator-min-microvolt = <1800000>; regulator-max-microvolt = <1800000>; };

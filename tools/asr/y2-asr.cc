@@ -1,13 +1,15 @@
 // y2-asr: offline speech recognizer for Voice Search.
 //
-// Loads a Moonshine model once and then answers one request per line:
+// Loads ZIPA, a speech model that hears any language and writes the sounds it heard in the phonetic
+// alphabet (IPA), once, and then answers one request per line:
 //   stdin  : path of a 16 kHz mono 16 bit WAV file  (or QUIT)
 //   stdout : "READY" once after the model is loaded, then per request
-//            "OK <text>" (text may be empty) or "ERR <reason>"
+//            "OK <sounds>" (may be empty) or "ERR <reason>"
 //            If the model cannot be loaded there is no READY: one "ERR <reason>"
 //            line and exit status 1.
 // Usage: y2-asr <model folder> [threads]
-// The folder holds encoder_model.ort, decoder_model_merged.ort and tokens.txt.
+// The folder holds model.int8.onnx and tokens.txt (ZIPA small, CR-CTC, int8). The sounds come as the model
+// writes them, with no space between words.
 // Built on sherpa-onnx (Apache-2.0) and ONNX Runtime (MIT).
 //
 // SPDX-License-Identifier: MIT
@@ -55,8 +57,7 @@ int main(int argc, char **argv) {
   const int threads = argc > 2 ? std::atoi(argv[2]) : 2;
 
   sherpa_onnx::OfflineRecognizerConfig config;
-  config.model_config.moonshine.encoder = dir + "/encoder_model.ort";
-  config.model_config.moonshine.merged_decoder = dir + "/decoder_model_merged.ort";
+  config.model_config.zipformer_ctc.model = dir + "/model.int8.onnx";
   config.model_config.tokens = dir + "/tokens.txt";
   config.model_config.num_threads = threads > 0 ? threads : 2;
   config.model_config.provider = "cpu";

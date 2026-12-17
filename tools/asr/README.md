@@ -31,9 +31,10 @@ The English version of Voice Search (branch `voice-search`) loads the Moonshine 
 The image does not carry the program (26 MB): Reborn downloads it, like the speech model, when Voice Search is
 turned on for the first time (Settings, Customize, Buttons). It fetches one file over HTTPS, checks it against the
 size and sha256 pinned in `crates/reborn-platform/src/voice/download.rs` and moves it to
-`/data/system/voice/y2-asr-2` in one rename. A `/usr/bin/y2-asr` in the image takes precedence. A new build means a
-new release asset and new pins. The name carries the build: `y2-asr-1` (English) stays as `/data/system/voice/y2-asr`,
-so switching between the two versions of Reborn keeps both working.
+`/data/system/voice/y2-asr-2` in one rename. A `/usr/bin/y2-asr-2` in the image takes precedence. The release
+`y2-asr-2` of this fork holds the program and the model archive (`zipa-small-int8.tar.bz2`); its tag is the source
+commit. A new build means a new release asset and new pins. The name carries the build: `y2-asr-1` (English) stays
+as `/data/system/voice/y2-asr`, so switching between the two versions of Reborn keeps both working.
 
 ## Build
 

@@ -182,6 +182,7 @@ Indexed pages: **387**. Explicit scope notices: **228**.
 | --- | --- |
 | [Stock suspend reverse-engineering ledger (POWER-FINAL-16)](knowledge/stock-suspend-re-ledger.md) | Retained research / scoped evidence |
 | [Audio and FM evidence](knowledge/audio-path.md) | Retained research / scoped evidence |
+| [Built-in microphone](knowledge/microphone.md) | Retained research / scoped evidence |
 | [Persistent ALSA development tools on Y2ROOT](knowledge/audio-tools-sd.md) | Retained research / scoped evidence |
 | [Stock boot structure and loader handoff](knowledge/boot-chain.md) | Retained research / scoped evidence |
 | [Historical exact-backup runbook and current recovery route](knowledge/bootimg-recovery-runbook.md) | Retained research / scoped evidence |
@@ -356,6 +357,7 @@ Indexed pages: **387**. Explicit scope notices: **228**.
 | [Headphone drive plan](planning/HEADPHONE-DRIVE-PLAN.md) | Loud enough for every headphone: series-resistance check, gain table, volume curve, safe-volume warning |
 | [Last.fm scrobbling plan](planning/LASTFM-SCROBBLE-PLAN.md) | Last.fm sign-in, scrobble queue and offline plays |
 | [Error reports plan](planning/ERROR-REPORTS-PLAN.md) | Opt-in error reports: content, scrubbing, triggers, Cloudflare Worker + R2 receiver |
+| [Voice Search in any language](planning/VOICE-SEARCH-ANY-LANGUAGE-PLAN.md) | Any-language speech model, matching by sounds, albums; kept after the human test |
 | [Power plan 2026-11](planning/POWER-PLAN-2026-11.md) | Measure, back off, batch, save: energy accounting, sleep backoff, Battery Saver, timer slack, STP PSM |
 | [Power plan 2026-12](planning/POWER-PLAN-2026-12.md) | Field drain from 59 error reports: why the player is awake, bad-sleep boots, Wi-Fi/Bluetooth off during dark playback, crossfade, DORMANT during playback |
 | [Error reports](ERROR-REPORTS.md) | User guide: save a report, send it, what is in it and what never is |

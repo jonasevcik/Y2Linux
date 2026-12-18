@@ -23,9 +23,6 @@ from the sherpa-onnx release asset `asr-models/sherpa-onnx-zipa-small-crctc-mult
 authors (Zhu, Samir, Chodroff and Mortensen) and holds the CC BY 4.0 text. The sherpa-onnx commit pinned below already
 loads this kind of model (`model_config.zipformer_ctc`).
 
-The English version of Voice Search (branch `voice-search`) loads the Moonshine tiny English model with the build
-`y2-asr-1` instead.
-
 ## Distribution
 
 The image does not carry the program (26 MB): Reborn downloads it, like the speech model, when Voice Search is
@@ -33,8 +30,8 @@ turned on for the first time (Settings, Customize, Buttons). It fetches one file
 size and sha256 pinned in `crates/reborn-platform/src/voice/download.rs` and moves it to
 `/data/system/voice/y2-asr-2` in one rename. A `/usr/bin/y2-asr-2` in the image takes precedence. The release
 `y2-asr-2` of this fork holds the program and the model archive (`zipa-small-int8.tar.bz2`); its tag is the source
-commit. A new build means a new release asset and new pins. The name carries the build: `y2-asr-1` (English) stays
-as `/data/system/voice/y2-asr`, so switching between the two versions of Reborn keeps both working.
+commit. A new build means a new release asset and new pins. The name carries the build. Reborn deletes what the English
+build `y2-asr-1` left (`/data/system/voice/y2-asr` and its `model` folder) when it starts.
 
 ## Build
 
@@ -56,14 +53,17 @@ and `ninja-build` from apt. Under `qemu-arm-static -L <toolchain sysroot>` it lo
 
 | Build | Model | Bytes | sha256 |
 |---|---|---|---|
-| `y2-asr-1` | Moonshine tiny English | 26,226,244 | `2a602531761b26417c9fb64266fe8724a1981b1f5d4f09f35decbdab47116678` |
+| `y2-asr-1` | Moonshine tiny English (branch `voice-search`) | 26,226,244 | `2a602531761b26417c9fb64266fe8724a1981b1f5d4f09f35decbdab47116678` |
 | `y2-asr-2` | ZIPA small | 26,242,628 | `1a1e0a0f1df5b944d8775175f69984036faf97f014f3ef88058e8263edc62dc5` |
 
 ## Measured on a Y2 (Linux 6.18, four Cortex-A7 cores, 2 and 4 threads)
 
-Build `y2-asr-1` with the English model; `y2-asr-2` with ZIPA has not run on a player yet. Under Android, Classy
-measured ZIPA at 18–21 s to load, 122 MB resident (140 MB peak) and 2.1 s for a median answer
+Build `y2-asr-2` with ZIPA, in Reborn with 4 threads (2026-12-17 and 18): the model loaded in 13.6 s (one start), and
+31 spoken phrases (median 2.8 s long) were recognized in 1.9 s at the median, 3.0 s at the slowest. Its memory was not
+measured; under Android, Classy measured 122 MB resident (140 MB peak) and 18–21 s to load
 (<https://github.com/ClassyPlayer/Classy/pull/242>).
+
+Build `y2-asr-1` with the English model:
 
 | | |
 |---|---|

@@ -94,11 +94,13 @@ Dropped: ə, ʔ, length, tone and the other marks. Two equal codes in a row beco
 1. English, for every name in Latin letters: a word list (CMUdict), then spelling rules for words it lacks.
 2. As written, for every name in Latin letters: the Czech rules, which also suit names tagged without accents.
 3. One more language when the spelling gives it away: Slovak, Polish, German, Spanish, French or Italian
-   (`ł`, `sz`, `ß`, `sch`, `ñ`, `ç`, `eau`, `gli`…).
+   (`ł`, `sz`, `ß`, `sch`, `ñ`, `ç`, `eau`, `gli`…, common words, month names). A name that gives nothing away
+   ("1984", "Tempelhof") gets the language its artist's other names give away, when one in five of them does.
 4. Cyrillic by its own table (Russian, Ukrainian).
 
-Numbers are read as English digits (as now), English numbers and Czech numbers. "&" is read in each language. Brackets
-and "feat." are cut as now (`drop_brackets`, the end of `spell`).
+Numbers are said in the words of each reading's language: English digits and years ("five oh five", "nineteen eighty
+four"), and the numbers of the other nine languages in full ("acht und vierzig", "quatre vingt dix"). "&" is read in
+each language. Brackets and "feat." are cut as now (`drop_brackets`, the end of `spell`).
 
 **Sources and licences.** Rule tables are written from Epitran (MIT). The word list is CMUdict (BSD style), packed by
 `tools/voice/make_words.py` into one compressed file, an estimated 1 MB, embedded in the app and opened only while the

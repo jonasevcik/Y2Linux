@@ -1,12 +1,14 @@
 # Voice Search in any language: plan (2026-12-16)
 
-**Status: being built on `voice-search-any-language`.** Builds on the fork's `voice-search` branches (Y2Linux
+**Status: built and kept on `voice-search-any-language`.** Builds on the fork's `voice-search` branches (Y2Linux
 `0fa6d9e0`, Y2Reborn `f4ac41ac`), which are not upstream.
 
 Decisions:
 - 2026-12-16: one speech model that hears any language replaces the English one. There is no model setting. Voice
   Search finds songs, artists and albums.
 - 2026-12-17: a human test on a player decides between this version and the English one on `voice-search`.
+- 2026-12-17, after the test: this version is kept. The English version stays on `voice-search` only; this one deletes
+  its files.
 
 ## What changes for the listener
 
@@ -15,8 +17,7 @@ Decisions:
 - Turning Voice Search on downloads about 83 MB once (now 56 MB) and keeps about 97 MB on the player (now 70 MB).
 - An answer takes about 2 s (now about 1.5 s). After a start, Voice Search is ready later than now.
 - "No match." no longer quotes what was heard: the model writes sounds, not words.
-- With the English files on the player, this version asks to download its own. It leaves the English files in place, so
-  the English version still works after switching back. Cleanup comes after the decision.
+- With the English files on the player, this version deletes them (70 MB) and asks to download its own.
 
 ## The model
 
@@ -66,7 +67,7 @@ Facts that shape the design:
 - Host the model as our own `.tar.bz2` release asset holding the two unchanged files and a `LICENSE` with the credit and
   the CC BY 4.0 text. That fixes the missing licence and the moving source, and the installer code stays the same.
 - New pins and `MODEL_FILES`; the model goes to a new folder `model-any`; `PROGRAM_SHARE` becomes 31.
-- The English `model` folder and `y2-asr` are left alone until the human test has decided.
+- The English `model` folder (with `model.new`, `model.old`) and `y2-asr` are deleted when Reborn starts (`tidy`).
 - The install needs about 200 MB free for a moment on the 800 MiB data partition. Check first and say so when it is
   short.
 
@@ -168,6 +169,11 @@ On one player, the same list with both builds: the English version (`voice-searc
 - **Also:** 5 sentences of ordinary talk; time from switching on until Voice Search is ready; music during loading.
 - **Keep this version if** it finds clearly more of the Czech names, finds about as many English ones, never plays a
   wrong result, and its waiting time is acceptable to you.
+
+**Result (2026-12-17 and 18), screen on, this version only:** 31 tries. The right result played or was listed for 25 of
+the 28 names, and nothing wrong played; 2 of the 3 sentences of talk brought up a list. Recognizing took 1.9 s at the
+median (3.0 s at the slowest), and loading 13.6 s. Songs found by voice did not start at first; that was fixed and
+checked on the player. The English build was not tried: this version was kept without the comparison.
 
 ## Order of work
 

@@ -129,8 +129,16 @@ chip sends MNL binary over the device, not NMEA.
   `FmRadioService.d` (initDevice) calls `switchAntenna(1)`, the **short antenna** ("Error while trying to switch to
   short antenna"). The headset state comes from `B/j.a`, set in `StateBarService.updateHeadset`. On the chip this is
   reg 0x61 bit 4: 1 = short, 0 = long (`mt6627_SetAntennaType`@c03e90a4). Y2Linux never sets that bit, so it always
-  uses the long, headset antenna. Later boards probably have a short-antenna path (inferred). This is a cheap thing
-  to test on the first-revision player.
+  uses the long, headset antenna. **Tested 2026-12-11 on a later-revision player (stock FM works): no change seen.**
+  A lab kernel (debugfs raw register access) wrote reg 0x61 with `m 61 ffef 0010` (short) and `m 61 ffef 0000` (long), and
+  `signal` was the median of 9 reads on six strong stations, one run, long first. With headphones in the two settings
+  were 0 to 1 dB apart (-64 to -80 dBm; 28 scan hits long, 26 short). Without headphones both read -96 to -102 dBm (3
+  scan hits on both). Caveats: the reg 0x61 value was not read back, so the write is not confirmed (the call's result
+  was not logged either); the run was not repeated in the other order; stock FM without headphones was not used as a
+  control. The result is consistent with the headphone cable being the only antenna on that board, which makes the
+  earlier guess of a short-antenna path on later boards unlikely, not disproved. The first-revision player has no FM
+  hardware at all (maintainer, Y2Linux #172), so the bit cannot help there either; no first-revision unit was tested.
+  Raw data: `docs/radio-lab-data/antenna.txt` in the private workspace (not in this repo).
 
 ## Not determined
 
@@ -154,8 +162,9 @@ chip sends MNL binary over the device, not NMEA.
    - `dmesg | grep RDSC` should show `BLOCK:` lines.
 3. **RDS, Y2Linux, later-revision player.** Use a test module that writes reg 0x80=6 and sets 0x63|=0x10, then logs
    op 0x0d payload lengths and the crc bits.
-4. **Antenna, Y2Linux, first-revision player.** Set reg 0x61 bit 4 (`fm_set_bits(0x61,0x10,0xffef)`). Compare `signal`
-   at a known strong frequency with and without headphones.
+4. **Antenna, Y2Linux.** Done 2026-12-11 on a later-revision player with the lab command `m 61 ffef 0010`: no change
+   seen, see R4 above. Only worth repeating to close the caveats there (read reg 0x61 back, run the other order, stock FM
+   as control). The first-revision player has no FM hardware.
 5. **BLE, Y2Linux.**
    - `btmgmt info` should list `le` under supported settings.
    - `hcitool cmd 0x08 0x0003` reads the LE features.

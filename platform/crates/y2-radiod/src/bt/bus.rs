@@ -36,6 +36,8 @@ pub enum Kind {
     Quiet,
     /// The A2DP profile for a connected headset without a stream.
     Profile,
+    /// The services of a connected car, looked up again (ConnectProfile).
+    Lookup(String),
 }
 
 pub struct Call {

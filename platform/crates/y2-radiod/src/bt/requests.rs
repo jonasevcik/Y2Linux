@@ -209,6 +209,7 @@ impl Controller {
         let connected = dev.connected;
         // A new try: the last one's failure is not its failure.
         self.failure = None;
+        self.pairing.awaited = None;
         // One pairing at a time for a device: BlueZ answers a second Pair InProgress, and the
         // device's own pairing (a car) is the one the owner is being asked about.
         let theirs = self.pairing.theirs(&path, connected);
@@ -286,6 +287,8 @@ impl Controller {
         self.held.remove(address);
         // The owner's tap: a device that paired again meanwhile no longer holds its place.
         self.pairing.repairing = None;
+        // The owner turned to a device: none is waited for any more.
+        self.pairing.awaited = None;
         self.asked = Some(address.to_owned());
         self.failure = None;
         self.trigger(address, Trigger::User);
@@ -294,6 +297,7 @@ impl Controller {
 
     pub(super) fn user_disconnect(&mut self, address: &str) -> Reply {
         self.held.insert(address.to_owned());
+        self.pairing.awaited = None;
         if self.asked.as_deref() == Some(address) {
             self.asked = None;
         }
@@ -332,6 +336,7 @@ impl Controller {
             self.desired.save_policy(&self.root);
         }
         self.records.remove(address);
+        self.pairing.awaited = None;
         let Ok(path) = dbus::Path::new(path) else {
             return Reply::refused("device_not_found");
         };

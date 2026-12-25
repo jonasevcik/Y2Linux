@@ -19,6 +19,7 @@ impl Controller {
             Kind::Power(on) => self.powered(on, answer),
             Kind::Connect(address) => self.connect_answer(&address, answer),
             Kind::Cancel(_) | Kind::Quiet | Kind::Profile => {}
+            Kind::Lookup(address) => self.lookup_answer(&address, &answer),
             Kind::Volume(address) => self.volume_answer(&address, &answer),
             Kind::Disconnect(address) => {
                 if answer.is_err() {
@@ -263,6 +264,7 @@ fn label(kind: &Kind) -> &'static str {
         Kind::Volume(_) => "volume",
         Kind::Quiet => "quiet",
         Kind::Profile => "a2dp_profile",
+        Kind::Lookup(_) => "service_lookup",
         Kind::Remove(_) => "remove",
     }
 }

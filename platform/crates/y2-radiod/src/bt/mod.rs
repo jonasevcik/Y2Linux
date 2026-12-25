@@ -121,6 +121,9 @@ struct Record {
     /// (never resolved), and counting from the connect cancelled it at once (owner's AirPods,
     /// 2026-11-04 10:49:30).
     unset_since: Option<Instant>,
+    /// A connected, saved device that should play audio and of which no such service is known:
+    /// when to ask it again (`Controller::look_up_services`).
+    look_up: Option<Instant>,
     /// Connected and resolved, but no BlueALSA PCM yet: since when, and whether the A2DP profile
     /// was asked for once already.
     pcm_missing_since: Option<Instant>,
@@ -331,6 +334,7 @@ impl Controller {
             consider(record.connected_since.map(|at| at + links::HALF_CONNECTED));
             consider(record.unset_since.map(|at| at + links::HALF_CONNECTED));
             consider(record.pcm_missing_since.map(|at| at + settle::PCM_WAIT));
+            consider(record.look_up);
         }
         consider(self.discovery.as_ref().map(|d| d.until));
         consider(self.pairing.deadline());

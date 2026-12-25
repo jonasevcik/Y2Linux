@@ -36,6 +36,8 @@ pub struct Dev {
     pub connected: bool,
     pub resolved: bool,
     pub audio: bool,
+    /// Its class of device says it plays audio (a car, a speaker), whatever its services say.
+    pub renders: bool,
     pub transport: Option<String>,
     pub volume: Option<u8>,
 }
@@ -258,6 +260,9 @@ fn bluez_objects(world: &mut World, objects: Objects) {
             .is_some_and(|mut uuids| {
                 uuids.any(|u| u.as_str().is_some_and(|s| s.eq_ignore_ascii_case(SINK)))
             });
+        // Major class Audio/Video (4, bits 8 to 12) with the Rendering service bit (18).
+        let class = p.get("Class").and_then(|v| v.0.as_u64()).unwrap_or(0);
+        let renders = (class >> 8) & 0x1f == 4 && class & (1 << 18) != 0;
         let path = path.to_string();
         let (transport, volume) = match volumes.remove(&path) {
             Some((transport, volume)) => (Some(transport), Some(volume)),
@@ -274,6 +279,7 @@ fn bluez_objects(world: &mut World, objects: Objects) {
                 connected: flag(p, "Connected"),
                 resolved: flag(p, "ServicesResolved"),
                 audio,
+                renders,
                 transport,
                 volume,
                 path,

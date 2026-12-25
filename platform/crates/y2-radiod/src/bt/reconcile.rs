@@ -2,7 +2,7 @@
 //! toward what the owner wants: the adapter's power, a sleep's power-down, the headset to keep
 //! connected and every connected headset's stream. Stuck steps go to the recovery ladder.
 // SPDX-License-Identifier: GPL-2.0-only
-use super::{bus::Kind, ladder::Rung, links, world, Controller, Sleep};
+use super::{bus::Answer, bus::Kind, ladder::Rung, links, world, Controller, Sleep};
 use std::time::{Duration, Instant};
 use y2p_contract::radiod::{Ended, Reply};
 
@@ -106,12 +106,22 @@ impl Controller {
         record.episode = None;
         record.parked = false;
         record.ended = None;
+        let unknown = dev.renders && !dev.audio && !dev.blocked;
+        // It gets to set up by itself first, as headphones do.
+        record.look_up =
+            (unknown && dev.paired && dev.bonded && dev.trusted).then(|| now + links::ADOPTION);
         self.journal
             .event("peer_connected", serde_json::json!({"audio": dev.audio}));
         self.fast_packet_types(dev);
         // A trusted headset that connects becomes the one to reconnect (as y2-bt-reconnect did).
-        if dev.reconnectable() && self.desired.preferred.as_deref() != Some(dev.address.as_str()) {
-            self.desired.preferred = Some(dev.address.clone());
+        if dev.reconnectable() {
+            self.prefer(&dev.address);
+        }
+    }
+
+    fn prefer(&mut self, address: &str) {
+        if self.desired.preferred.as_deref() != Some(address) {
+            self.desired.preferred = Some(address.to_owned());
             self.desired.save_preferred(&self.root);
         }
     }
@@ -165,6 +175,7 @@ impl Controller {
         let drops = record.quick_drops;
         record.ended = Some(ended);
         record.connected_since = None;
+        record.look_up = None;
         record.pcm_missing_since = None;
         record.profile_asked = false;
         self.codec.ended(&dev.address);
@@ -261,6 +272,7 @@ impl Controller {
         self.reconcile_discovery();
         self.repair_found(now);
         self.adopt_welcomed();
+        self.look_up_services(now);
         self.reconcile_target(now);
         let ready: Vec<String> = self
             .world
@@ -435,23 +447,65 @@ impl Controller {
         let attempt = episode.attempts;
         record.connecting = Some(now);
         record.in_progress = false;
-        let Some(owner) = self.world.bluez.clone() else {
-            return;
-        };
-        if let Some(bus) = self.bus.as_mut() {
-            let call = (
-                owner.as_str(),
-                dev.path.as_str(),
-                "org.bluez.Device1",
-                "ConnectProfile",
-            );
-            let kind = Kind::Connect(target.clone());
-            bus.call(call, (world::SINK,), kind, links::CONNECT_DEADLINE);
-        }
+        self.connect_sink(&dev.path, Kind::Connect(target.clone()));
         self.journal.event(
             "connect_attempt",
             serde_json::json!({"address": target, "attempt": attempt}),
         );
+    }
+
+    /// Ask BlueZ to connect the device's A2DP sink; it looks the device's services up first when
+    /// it has to.
+    fn connect_sink(&mut self, path: &str, kind: Kind) {
+        let Some(owner) = self.world.bluez.clone() else {
+            return;
+        };
+        if let Some(bus) = self.bus.as_mut() {
+            let call = (owner.as_str(), path, "org.bluez.Device1", "ConnectProfile");
+            bus.call(call, (world::SINK,), kind, links::CONNECT_DEADLINE);
+        }
+    }
+
+    /// A car ends the link it paired over and does not answer for a while. BlueZ's own lookup of
+    /// its services fails then, and BlueZ keeps that as "looked up, nothing there": when the car
+    /// comes back by itself, no audio is set up. Asking for its sink looks again, over that link.
+    fn look_up_services(&mut self, now: Instant) {
+        let due: Vec<String> = self
+            .records
+            .iter_mut()
+            .filter(|(_, record)| record.look_up.is_some_and(|at| at <= now))
+            .map(|(address, record)| {
+                record.look_up = None;
+                address.clone()
+            })
+            .collect();
+        for address in due {
+            let dev = self.world.devices.get(&address);
+            let Some(path) = dev
+                .filter(|d| d.connected && !d.audio)
+                .map(|d| d.path.clone())
+            else {
+                continue;
+            };
+            self.connect_sink(&path, Kind::Lookup(address.clone()));
+            self.journal
+                .event("service_lookup", serde_json::json!({"address": address}));
+        }
+    }
+
+    pub(super) fn lookup_answer(&mut self, address: &str, answer: &Answer) {
+        match answer {
+            // It connected by itself and plays audio: the one to reconnect from now on.
+            Ok(_) => self.prefer(address),
+            // BlueZ is busy with it: ask again while it stays.
+            Err((name, _)) if name.ends_with("InProgress") => {
+                let record = self.record(address);
+                record.look_up = record
+                    .connected_since
+                    .map(|_| Instant::now() + links::ADOPTION);
+            }
+            Err(_) => {}
+        }
     }
 
     /// A connect stopped moving: cancel it (a Disconnect ends BlueZ's page), count the try; a

@@ -274,13 +274,15 @@ impl Controller {
             self.set_power(true, true);
         }
         self.held.remove(address);
+        // The owner's tap: a device that paired again meanwhile no longer holds its place.
+        self.pairing.repairing = None;
         self.asked = Some(address.to_owned());
         self.failure = None;
         self.trigger(address, Trigger::User);
         Reply::done()
     }
 
-    fn user_disconnect(&mut self, address: &str) -> Reply {
+    pub(super) fn user_disconnect(&mut self, address: &str) -> Reply {
         self.held.insert(address.to_owned());
         if self.asked.as_deref() == Some(address) {
             self.asked = None;

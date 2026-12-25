@@ -104,10 +104,19 @@ struct Fake {
     pairing: bool,
     /// ConnectProfile stays unanswered until the adapter goes off (a held Pair does too).
     connect_held: bool,
+    /// A car never searched for, by its class of device. BlueZ knows no audio service of it (its
+    /// own lookup found the car not answering) until a connect over its link asks again; only the
+    /// Hands-Free the car itself opened is listed. 0: an ordinary device.
+    new_car: u32,
+    looked_up: bool,
+    /// A search heard the car list its audio sink: BlueZ shows it before any lookup.
+    heard: bool,
     disconnects: u32,
     power_offs: u32,
     /// BlueZ also lists other headphones, saved and switched off.
     other_saved: bool,
+    /// The saved audio device to reconnect is one BlueZ does not list.
+    preferred_elsewhere: bool,
     /// Disconnect is answered and the link stays up (BlueZ takes a moment to end it).
     slow_disconnect: bool,
 }
@@ -145,10 +154,14 @@ fn bluez_objects(fake: &Fake) -> Objects {
         "ServicesResolved".into(),
         variant(fake.connected && !fake.arrived),
     );
-    device.insert(
-        "UUIDs".into(),
-        variant(vec![super::world::SINK.to_string()]),
-    );
+    let service = match fake.new_car != 0 && !fake.looked_up && !fake.heard {
+        true => "0000111e-0000-1000-8000-00805f9b34fb",
+        false => super::world::SINK,
+    };
+    device.insert("UUIDs".into(), variant(vec![service.to_string()]));
+    if fake.new_car != 0 {
+        device.insert("Class".into(), variant(fake.new_car));
+    }
     let mut objects = Objects::new();
     if fake.other_saved {
         let mut other = PropMap::new();
@@ -191,7 +204,8 @@ fn bluez_objects(fake: &Fake) -> Objects {
 fn bluealsa_objects(fake: &Fake) -> Objects {
     let mut objects = Objects::new();
     let gap = fake.gap_until.is_some_and(|at| Instant::now() < at);
-    if fake.connected && !fake.no_pcm && !gap {
+    let unheard = fake.new_car != 0 && !fake.looked_up;
+    if fake.connected && !fake.no_pcm && !gap && !unheard {
         let mut pcm = PropMap::new();
         pcm.insert("Device".into(), variant(DbusPath::from(DEVICE)));
         pcm.insert("Transport".into(), variant("A2DP-source".to_string()));
@@ -315,6 +329,7 @@ fn answer(fake: &Mutex<Fake>, message: &Message, connection: &Connection) -> Mes
             if fake.host_down {
                 return message.error(&"org.bluez.Error.Failed".into(), c"Host is down");
             }
+            fake.looked_up |= fake.connected;
             fake.connected = true;
             fake.arrived = false;
             fake.connected_at = Some(Instant::now());
@@ -592,12 +607,17 @@ impl Harness {
             std::thread::spawn(move || serve(address, fake, stop, ready, controls))
         };
         served.recv_timeout(Duration::from_secs(5)).ok()?;
+        let elsewhere = fake.lock().expect("fake").preferred_elsewhere;
+        let preferred = match elsewhere {
+            true => "00:00:00:00:00:01",
+            false => ADDRESS,
+        };
         let dir = std::env::temp_dir().join(format!("y2-radiod-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("data/bluetooth")).ok()?;
         std::fs::create_dir_all(dir.join("etc/y2linux")).ok()?;
         std::fs::write(dir.join("data/bluetooth/enabled"), "1\n").ok()?;
-        std::fs::write(dir.join("data/bluetooth/preferred-audio"), ADDRESS).ok()?;
+        std::fs::write(dir.join("data/bluetooth/preferred-audio"), preferred).ok()?;
         std::fs::write(
             dir.join("data/bluetooth/radiod.json"),
             format!(r#"{{"schema":1,"preference":"{preference}","manual":[]}}"#),
@@ -1381,6 +1401,134 @@ fn a_car_pairs_from_its_side() {
         .expect("the car is used for audio");
 }
 
+/// A car ends the link it paired over and connects by itself, unless the player is paging it. The
+/// player knows no audio service of it, or only what a search heard, and BlueZ does not look. The
+/// car opens its audio channel 1.5 s after it connects and BlueZ closes that again within a second
+/// unless it knows the car plays audio: the player asks at once. A car that keeps the link is
+/// asked over it; one that does not come back is connected to.
+fn a_car_that_comes_back_is_asked_what_it_offers() {
+    const CAR: u32 = 0x0034_0408;
+    const NO_RENDERING_BIT: u32 = 0x0020_0408;
+    const UNCATEGORIZED: u32 = 0x0020_1f00;
+    #[derive(Clone, Copy, PartialEq)]
+    enum Then {
+        ComesBack,
+        Stays,
+        Waits,
+    }
+    for (name, class, heard, then) in [
+        ("back", CAR, false, Then::ComesBack),
+        ("heard", CAR, true, Then::ComesBack),
+        ("kept", NO_RENDERING_BIT, false, Then::Stays),
+        ("waits", CAR, false, Then::Waits),
+        ("uncategorized", UNCATEGORIZED, false, Then::ComesBack),
+    ] {
+        let car = Fake {
+            stranger: true,
+            new_car: class,
+            heard,
+            ..Fake::default()
+        };
+        let Some(h) = paired_from_its_side(name, car) else {
+            return;
+        };
+        if then == Then::Stays {
+            let early = fake_until(&h, Duration::from_millis(500), |f| f.connects > 0);
+            assert!(early.is_none(), "a car that ends the link does so first");
+        } else {
+            let _ = h.control.send(Control::Drop("org.bluez.Reason.Remote"));
+            let paged = fake_until(&h, Duration::from_secs(2), |f| f.connects > 0);
+            assert!(paged.is_none(), "{name}: the player paged the car");
+        }
+        if then == Then::ComesBack {
+            let _ = h.control.send(Control::Arrive);
+        }
+        // A wait for something to happen is long: a loaded test machine delivers timers late.
+        // For a car that came back it is shorter than what headphones get to set up by themselves.
+        let within = match then {
+            Then::ComesBack => links::ADOPTION - Duration::from_millis(500),
+            Then::Stays | Then::Waits => LONG,
+        };
+        let asked = fake_until(&h, within, |f| f.connects > 0);
+        assert!(asked.is_some(), "{name}: not asked");
+        h.link(LONG, Link::Ready)
+            .expect("the car is used for audio");
+        preferred(&h, name);
+    }
+}
+
+/// The owner searches and a car pairs from its side; the player has trusted it.
+fn paired_from_its_side(name: &str, car: Fake) -> Option<Harness> {
+    let h = Harness::start(name, car)?;
+    h.until(LONG, |s| s.powered).expect("powered");
+    fake_until(&h, Duration::from_secs(5), |f| f.agent.is_some()).expect("agent");
+    let answer = h.ask(Request::Scan { on: true });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    let _ = h.control.send(Control::Arrive);
+    let _ = h.control.send(Control::AskCode(
+        h._bus.address.clone(),
+        "RequestConfirmation",
+    ));
+    h.until(Duration::from_secs(5), |s| s.pairing.is_some())
+        .expect("shown");
+    let _ = h.control.send(Control::Bond);
+    fake_until(&h, Duration::from_secs(5), |f| f.trusted).expect("trusted");
+    Some(h)
+}
+
+/// A car heard in a search keeps the link it paired over and the lookup fails: the player did not
+/// page it, so it is not cut off as half connected either.
+fn a_car_that_keeps_its_link_is_left_to_set_up() {
+    let car = Fake {
+        stranger: true,
+        new_car: 0x0034_0408,
+        heard: true,
+        host_down: true,
+        ..Fake::default()
+    };
+    let Some(h) = paired_from_its_side("leftalone", car) else {
+        return;
+    };
+    fake_until(&h, LONG, |f| f.connects > 0).expect("asked");
+    let cut = fake_until(&h, links::HALF_CONNECTED + Duration::from_secs(4), |f| {
+        f.disconnects > 0
+    });
+    assert!(cut.is_none(), "the car was disconnected");
+}
+
+/// The car becomes the one to reconnect.
+fn preferred(h: &Harness, name: &str) {
+    let file = h.dir.join("data/bluetooth/preferred-audio");
+    let end = Instant::now() + Duration::from_secs(5);
+    while std::fs::read_to_string(&file).unwrap_or_default().trim() != ADDRESS {
+        assert!(Instant::now() < end, "{name}: not the one to reconnect");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A saved car connects with no audio service known, long after it was paired. BlueZ is busy with
+/// it at first: the player asks again, and the car is the one to reconnect from then on.
+fn a_saved_car_with_unknown_services_is_asked_again() {
+    let car = Fake {
+        new_car: 0x0034_0408,
+        in_progress_first: true,
+        preferred_elsewhere: true,
+        ..Fake::default()
+    };
+    let Some(h) = Harness::start("savedcar", car) else {
+        return;
+    };
+    h.until(LONG, |s| s.powered && !s.devices.is_empty())
+        .expect("powered");
+    let _ = h.control.send(Control::Arrive);
+    fake_until(&h, LONG, |f| f.connects == 2).expect("asked again");
+    h.until(LONG, |s| {
+        s.devices.iter().any(|d| d.audio && d.link == Link::Ready)
+    })
+    .expect("the car is used for audio");
+    preferred(&h, "saved");
+}
+
 /// A pairing the owner started on the player is answered at once too; Cancel on the number
 /// still ends it, and so does Cancel for a car that paired from its side.
 fn an_answered_pairing_can_still_be_cancelled() {
@@ -1889,6 +2037,9 @@ fn field_failures_against_a_fake_bluez() {
     a_refused_absolute_volume_falls_back_to_the_players();
     pair_on_paired_headphones_pairs_them_again();
     a_car_pairs_from_its_side();
+    a_car_that_comes_back_is_asked_what_it_offers();
+    a_car_that_keeps_its_link_is_left_to_set_up();
+    a_saved_car_with_unknown_services_is_asked_again();
     an_answered_pairing_can_still_be_cancelled();
     an_answer_stays_within_what_the_owner_asked_for();
     a_car_asks_for_a_pin();

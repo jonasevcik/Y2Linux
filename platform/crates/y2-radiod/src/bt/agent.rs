@@ -9,7 +9,7 @@
 //! A search for devices also makes the player visible for a while, so that a device which pairs
 //! from its own side (a car, Y2Linux #116) finds it; the owner compares its number there.
 // SPDX-License-Identifier: GPL-2.0-only
-use super::{bus::Kind, Controller};
+use super::{bus::Kind, links, Controller, Sleep};
 use dbus::{blocking::Proxy, Message};
 use std::time::{Duration, Instant};
 use y2p_contract::radiod::Pairing;
@@ -31,11 +31,13 @@ pub struct Agent {
     window: Option<(String, bool, u32)>,
     /// Until when the player is visible to other devices (`Controller::show_to_others`).
     visible_until: Option<Instant>,
-    /// A device that paired from its own side with a yes: its path, when the yes was said, and
-    /// whether it is trusted yet (`Controller::adopt_welcomed`).
-    welcomed: Option<(String, Instant, bool)>,
+    /// A device that paired from its own side with a yes, not trusted yet: its path and when the
+    /// yes was said (`Controller::adopt_welcomed`).
+    welcomed: Option<(String, Instant)>,
     /// The welcomed device's link dropped since: a later one is not its pairing.
     welcome_lost: bool,
+    /// A car that ended the link it paired over, and when to connect to it unless it is back.
+    pub(super) awaited: Option<(String, Instant)>,
     /// A code asked over this link for a device the player already holds a bond for (a car that
     /// forgot the player): nothing else tells when that pairing ends.
     pub(super) repairing: Option<(String, Instant)>,
@@ -51,11 +53,9 @@ pub struct Agent {
 impl Agent {
     pub fn deadline(&self) -> Option<Instant> {
         let question = self.question.as_ref().map(|(_, _, at)| *at + ANSWER_WITHIN);
-        let welcome = self
-            .welcomed
-            .as_ref()
-            .map(|(_, at, _)| *at + WELCOME_WITHIN);
-        [question, self.visible_until, welcome]
+        let welcome = self.welcomed.as_ref().map(|(_, at)| *at + WELCOME_WITHIN);
+        let awaited = self.awaited.as_ref().map(|(_, at)| *at);
+        [question, self.visible_until, welcome, awaited]
             .into_iter()
             .flatten()
             .min()
@@ -91,7 +91,7 @@ impl Agent {
         if self.repairing.as_ref().is_some_and(|(p, _)| p == path) {
             self.repairing = None;
         }
-        if self.welcomed.as_ref().is_some_and(|(p, _, _)| p == path) {
+        if self.welcomed.as_ref().is_some_and(|(p, _)| p == path) {
             self.welcome_lost = true;
         }
     }
@@ -99,8 +99,7 @@ impl Agent {
     /// Whether the device's own pairing is under way with the owner: its question is shown, or
     /// the yes is given and its link is still up (BlueZ bonds it then).
     pub fn theirs(&self, path: &str, connected: bool) -> bool {
-        let welcomed =
-            !self.welcome_lost && self.welcomed.as_ref().is_some_and(|(p, _, _)| p == path);
+        let welcomed = !self.welcome_lost && self.welcomed.as_ref().is_some_and(|(p, _)| p == path);
         self.shown().is_some_and(|q| q.device == path) || (connected && welcomed)
     }
 }
@@ -207,7 +206,7 @@ impl Controller {
                     .pairing
                     .welcomed
                     .as_ref()
-                    .is_some_and(|(path, _, _)| *path == device);
+                    .is_some_and(|(path, _)| *path == device);
                 if member == "AuthorizeService" && (welcomed || picked) {
                     bus.send(message.method_return());
                     return;
@@ -308,8 +307,9 @@ impl Controller {
     fn answers_itself(&self, member: &str, device: &str, picked: bool) -> bool {
         // One welcome at a time: the next device is a question.
         let free = self.pairing.welcomed.as_ref();
+        let free = free.filter(|_| !self.pairing.welcome_lost);
         let searching = !self.in_flight(|k| matches!(k, Kind::Pair(_)))
-            && free.is_none_or(|(path, _, _)| path == device)
+            && free.is_none_or(|(path, _)| path == device)
             && self.pairing.searched
             && self
                 .pairing
@@ -331,7 +331,7 @@ impl Controller {
             });
         }
         if !picked {
-            self.pairing.welcomed = Some((device.to_owned(), Instant::now(), false));
+            self.pairing.welcomed = Some((device.to_owned(), Instant::now()));
             self.pairing.welcome_lost = false;
         }
     }
@@ -351,7 +351,7 @@ impl Controller {
             Some("RequestConfirmation" | "RequestAuthorization" | "RequestPinCode")
         );
         if accept && pairing_question && !self.in_flight(|k| matches!(k, Kind::Pair(_))) {
-            self.pairing.welcomed = Some((pairing.device, Instant::now(), false));
+            self.pairing.welcomed = Some((pairing.device, Instant::now()));
             self.pairing.welcome_lost = false;
         }
         if let Some(bus) = &self.bus {
@@ -406,8 +406,16 @@ impl Controller {
                 self.close_pairing_window();
             }
         }
+        if self
+            .pairing
+            .awaited
+            .as_ref()
+            .is_some_and(|(_, at)| *at <= now)
+        {
+            self.connect_awaited();
+        }
         let welcome = self.pairing.welcomed.as_ref();
-        if welcome.is_some_and(|(_, at, _)| *at + WELCOME_WITHIN <= now) {
+        if welcome.is_some_and(|(_, at)| *at + WELCOME_WITHIN <= now) {
             self.pairing.welcomed = None;
             self.journal
                 .event("welcome_unfinished", serde_json::json!({}));
@@ -415,39 +423,55 @@ impl Controller {
     }
 
     /// A device that paired from its own side with the owner's yes (a car, Y2Linux #116): trusted
-    /// once BlueZ bonded it (it reconnects without a question), and used for audio like headphones
-    /// paired here once its services show that it plays audio.
+    /// once BlueZ bonded it (it reconnects without a question). BlueZ does not look up its
+    /// services (main.conf), and what a search heard of it is no proof: the player asks, and uses
+    /// it for audio like headphones paired here once its stream is there.
     pub(super) fn adopt_welcomed(&mut self) {
-        let Some((path, _, trusted)) = self.pairing.welcomed.clone() else {
+        let Some((path, _)) = self.pairing.welcomed.clone() else {
             return;
         };
         let Some(dev) = self.world.devices.values().find(|d| d.path == path) else {
             return;
         };
-        let (address, bonded, audio) = (dev.address.clone(), dev.paired && dev.bonded, dev.audio);
-        if !trusted {
-            if !bonded {
-                return;
-            }
-            // A car that forgot the player shows as bonded by the old key at once: its code
-            // stays for its owner to compare.
-            if !self.pairing.again(&path, Instant::now()) {
-                self.pairing.drop_answered(Some(&path));
-            }
-            self.close_pairing_window();
-            if let Err(message) = self.trust(&address) {
-                self.pairing.welcomed = None;
-                self.fail("pair_failed", &message, Some(&address));
-                return;
-            }
-            if let Some(welcome) = self.pairing.welcomed.as_mut() {
-                welcome.2 = true;
-            }
-            self.journal
-                .event("paired_from_device", serde_json::json!({}));
+        if !(dev.paired && dev.bonded) {
+            return;
         }
-        if audio {
-            self.pairing.welcomed = None;
+        let (address, connected) = (dev.address.clone(), dev.connected);
+        // A car no search heard of still says by its class that it plays audio.
+        let plays = dev.audio || dev.audio_video;
+        // A car that forgot the player shows as bonded by the old key at once: its code
+        // stays for its owner to compare.
+        if !self.pairing.again(&path, Instant::now()) {
+            self.pairing.drop_answered(Some(&path));
+        }
+        self.close_pairing_window();
+        self.pairing.welcomed = None;
+        if let Err(message) = self.trust(&address) {
+            self.fail("pair_failed", &message, Some(&address));
+            return;
+        }
+        self.journal
+            .event("paired_from_device", serde_json::json!({}));
+        let now = Instant::now();
+        let record = self.record(&address);
+        record.unlooked = true;
+        if connected {
+            record.look_up = Some(now + links::PAIRED_LINK);
+            record.page_once = plays;
+        } else if plays {
+            self.pairing.awaited = Some((address, now + links::RETURN_WITHIN));
+        }
+    }
+
+    /// The car did not come back: page it, unless other headphones are in use by now.
+    fn connect_awaited(&mut self) {
+        let Some((address, _)) = self.pairing.awaited.take() else {
+            return;
+        };
+        let free = self.world.connected_audio().next().is_none();
+        let here = self.world.devices.get(&address);
+        let on = self.desired.bluetooth && matches!(self.sleep, Sleep::Awake);
+        if on && free && here.is_some_and(|d| !d.connected) {
             self.use_paired(&address);
         }
     }

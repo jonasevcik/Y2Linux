@@ -144,6 +144,17 @@ impl Controller {
             Err((name, _)) if name.ends_with("AlreadyExists") => Ok(()),
             other => other.map_err(|(name, message)| pairing_message(&name, &message)),
         };
+        if let Some(dev) = self.world.devices.get(address) {
+            self.pairing.drop_answered(Some(&dev.path));
+        }
+        // The owner cancelled: nothing to tell, and a pairing BlueZ finished anyway is undone.
+        if self.pairing.cancelled.take().is_some_and(|a| a == address) {
+            self.end_own_pairing_window();
+            if result.is_ok() {
+                let _ = self.forget(address);
+            }
+            return;
+        }
         let result = result.and_then(|()| self.trust(address));
         match result {
             Ok(()) => {
@@ -190,7 +201,7 @@ impl Controller {
         bus.set_now((&owner, &path, "org.bluez.Device1", "Trusted"), true)
     }
 
-    fn cancel_pairing(&mut self, address: &str) {
+    pub(super) fn cancel_pairing(&mut self, address: &str) {
         let (Some(owner), Some(path)) = (
             self.world.bluez.clone(),
             self.world.devices.get(address).map(|d| d.path.clone()),

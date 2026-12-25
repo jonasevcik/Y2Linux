@@ -284,6 +284,7 @@ impl Controller {
                             "message": text
                         }),
                     );
+                    self.pairing.link_lost(&path);
                     self.reasons.insert(path, ended);
                     self.dirty = true;
                 }

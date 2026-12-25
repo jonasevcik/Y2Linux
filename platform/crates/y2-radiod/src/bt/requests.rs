@@ -25,7 +25,12 @@ impl Controller {
             Request::Disconnect { address } => self.user_disconnect(&address),
             Request::Forget { address } => self.forget(&address),
             Request::Confirm { accept } => match self.confirm(accept) {
-                true => Reply::done(),
+                true => {
+                    // The owner's own answer; a timeout or a sleep answers too.
+                    self.journal
+                        .event("agent_answered", serde_json::json!({"accept": accept}));
+                    Reply::done()
+                }
                 false => Reply::refused("no_pairing_question"),
             },
             Request::CodecPreference { preference } => self.preference(&preference),
@@ -180,10 +185,19 @@ impl Controller {
         let Some(dev) = self.world.devices.get(address) else {
             return Reply::refused("device_not_found");
         };
-        if dev.paired || dev.bonded {
+        let (path, saved) = (dev.path.clone(), dev.paired || dev.bonded);
+        let connected = dev.connected;
+        // A new try: the last one's failure is not its failure.
+        self.failure = None;
+        // One pairing at a time for a device: BlueZ answers a second Pair InProgress, and the
+        // device's own pairing (a car) is the one the owner is being asked about.
+        let theirs = self.pairing.theirs(&path, connected);
+        if theirs || self.in_flight(|k| matches!(k, Kind::Pair(a) if a == address)) {
+            return Reply::done();
+        }
+        if saved {
             return self.pair_again(address);
         }
-        let path = dev.path.clone();
         let Some(owner) = self.world.bluez.clone() else {
             return Reply::refused("bluetooth_not_ready");
         };
@@ -213,7 +227,6 @@ impl Controller {
         if !reply.ok {
             return reply;
         }
-        self.failure = None;
         self.repair = Some((address.to_owned(), Instant::now() + PAIR_DEADLINE));
         self.scan(true)
     }
@@ -235,7 +248,7 @@ impl Controller {
             self.repair = None;
             self.fail(
                 "pair_failed",
-                "Couldn't find the headphones again. Put them in pairing mode and try again.",
+                "Couldn't find the device again. Put it in pairing mode and try again.",
                 Some(&address),
             );
         }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 use super::{
     bus::{Answer, Call, Kind},
-    links, Controller,
+    links, Controller, Sleep,
 };
 use std::time::{Duration, Instant};
 use y2p_contract::radiod::Scan;
@@ -127,7 +127,8 @@ impl Controller {
         if !more {
             record.parked = true;
             record.episode = None;
-            if asked {
+            // A try our own sleep cut short (br-connection-unknown) is nothing to tell.
+            if asked && matches!(self.sleep, Sleep::Awake) {
                 let message =
                     format!("Couldn't connect to {name}. Make sure they're on and nearby.");
                 self.fail("connect_failed", &message, Some(address));
@@ -137,17 +138,25 @@ impl Controller {
 
     fn paired(&mut self, address: &str, answer: Answer) {
         let result = match answer {
+            // BlueZ already pairs it: that pairing goes on, neither cancelled nor reported.
+            Err((name, _)) if name.ends_with("InProgress") => return,
             // Paired already (a second tap): go on as if this pairing made it.
             Err((name, _)) if name.ends_with("AlreadyExists") => Ok(()),
             other => other.map_err(|(name, message)| pairing_message(&name, &message)),
         };
         let result = result.and_then(|()| self.trust(address));
-        self.close_pairing_window();
         match result {
-            Ok(()) => self.use_paired(address),
+            Ok(()) => {
+                self.close_pairing_window();
+                self.use_paired(address);
+            }
             Err(message) => {
+                self.end_own_pairing_window();
                 self.cancel_pairing(address);
-                self.fail("pair_failed", &message, Some(address));
+                // A pairing our own sleep ended is nothing to tell.
+                if matches!(self.sleep, Sleep::Awake) {
+                    self.fail("pair_failed", &message, Some(address));
+                }
             }
         }
     }
@@ -175,8 +184,7 @@ impl Controller {
             super::world::get(&bus.channel, &owner, &path, "org.bluez.Device1", "Bonded")?;
         if !paired || !bonded {
             return Err(
-                "Pairing did not save the headphones. Put them in pairing mode and try again."
-                    .into(),
+                "Pairing was not saved. Put the other device in pairing mode and try again.".into(),
             );
         }
         bus.set_now((&owner, &path, "org.bluez.Device1", "Trusted"), true)
@@ -222,13 +230,13 @@ fn pairing_message(name: &str, message: &str) -> String {
     if name.ends_with("AuthenticationRejected") || name.ends_with("AuthenticationCanceled") {
         "Pairing was declined.".into()
     } else if name == "timeout" || name.ends_with("AuthenticationTimeout") {
-        "Pairing took too long. Put the headphones in pairing mode and try again.".into()
+        "Pairing took too long. Put the other device in pairing mode and try again.".into()
     } else if name.ends_with("AlreadyExists") {
-        "These headphones are already paired.".into()
+        "This device is already paired.".into()
     } else if message.contains("Page Timeout") || message.contains("Host is down") {
-        "Couldn't reach the headphones. Put them in pairing mode and try again.".into()
+        "Couldn't reach the device. Put it in pairing mode and try again.".into()
     } else {
-        "Pairing failed. Put the headphones in pairing mode and try again.".into()
+        "Pairing failed. Put the other device in pairing mode and try again.".into()
     }
 }
 

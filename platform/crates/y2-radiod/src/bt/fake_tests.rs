@@ -91,6 +91,17 @@ struct Fake {
     /// RemoveDevice and Pair calls the fake got.
     removes: u32,
     pairs: u32,
+    /// CancelPairing calls the fake got.
+    cancels: u32,
+    /// This many Pair calls fail (a car that stopped waiting).
+    pair_fails: u32,
+    /// After those, a Pair stays unanswered (BlueZ waits for the owner and the other side)...
+    pair_held: bool,
+    /// ...and while a pairing is under way (set from the start: one the car began) another Pair
+    /// answers InProgress.
+    pairing: bool,
+    /// ConnectProfile stays unanswered until the adapter goes off (a held Pair does too).
+    connect_held: bool,
 }
 
 /// main.conf's `Name`.
@@ -297,9 +308,22 @@ fn answer(fake: &Mutex<Fake>, message: &Message, connection: &Connection) -> Mes
             let _ = connection.send(changed(DEVICE, "org.bluez.Device1"));
             message.method_return()
         }
+        "CancelPairing" => {
+            fake.cancels += 1;
+            fake.pairing = false;
+            message.method_return()
+        }
         "Pair" => {
             fake.pairs += 1;
-            if fake.stranger {
+            if fake.pair_fails > 0 {
+                fake.pair_fails -= 1;
+                message.error(
+                    &"org.bluez.Error.AuthenticationFailed".into(),
+                    c"Authentication Failed",
+                )
+            } else if fake.pairing {
+                message.error(&"org.bluez.Error.InProgress".into(), c"In Progress")
+            } else if fake.stranger {
                 fake.paired = true;
                 let _ = connection.send(changed(DEVICE, "org.bluez.Device1"));
                 message.method_return()
@@ -601,6 +625,34 @@ impl Drop for Harness {
     }
 }
 
+/// The calls the fake leaves open, as BlueZ does while it works on them: true when `message` is
+/// one (its failure is kept in `held`, sent when the adapter goes off).
+fn keeps(fake: &Mutex<Fake>, message: &Message, held: &Mutex<Vec<Message>>) -> bool {
+    let member = message.member().map(|m| m.to_string()).unwrap_or_default();
+    let mut fake = fake.lock().expect("fake");
+    match member.as_str() {
+        "Pair" if fake.pair_held && fake.pair_fails == 0 && !fake.pairing => {
+            fake.pairs += 1;
+            fake.pairing = true;
+            // Its failure, ready to send.
+            let error = message.error(
+                &"org.bluez.Error.AuthenticationFailed".into(),
+                c"Authentication Failed",
+            );
+            held.lock().expect("held").push(error);
+            true
+        }
+        "ConnectProfile" if fake.connect_held => {
+            fake.connects += 1;
+            // Its failure, ready to send.
+            let error = message.error(&"org.bluez.Error.Failed".into(), c"br-connection-unknown");
+            held.lock().expect("held").push(error);
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Serve BlueZ and BlueALSA on the bus until `stop`.
 fn serve(
     address: String,
@@ -618,11 +670,15 @@ fn serve(
             .expect("name");
     }
     let answering = fake.clone();
+    let held = Arc::new(Mutex::new(Vec::new()));
+    let holding = held.clone();
     connection.start_receive(
         MatchRule::new_method_call(),
         Box::new(move |message, connection| {
-            let reply = answer(&answering, &message, connection);
-            let _ = connection.send(reply);
+            if !keeps(&answering, &message, &holding) {
+                let reply = answer(&answering, &message, connection);
+                let _ = connection.send(reply);
+            }
             true
         }),
     );
@@ -634,6 +690,12 @@ fn serve(
         }
         // The stream is back after a change: BlueALSA announces it.
         let mut state = fake.lock().expect("fake");
+        // BlueZ fails what it still works on when the adapter goes off.
+        if !state.powered {
+            for error in held.lock().expect("held").drain(..) {
+                let _ = connection.send(error);
+            }
+        }
         if state.gap_until.is_some_and(|at| Instant::now() >= at) {
             state.gap_until = None;
             let _ = connection.send(pcm_event(true));
@@ -1120,6 +1182,221 @@ fn a_car_asks_for_a_pin() {
     assert_eq!(done.pin_answer, Some(None), "typing digits here: refused");
 }
 
+/// A search for devices and a Pair of the unpaired car, as the owner does it.
+fn pair_the_car(h: &Harness) {
+    h.until(LONG, |s| s.powered && !s.devices.is_empty())
+        .expect("powered");
+    let answer = h.ask(Request::Scan { on: true });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    fake_until(h, Duration::from_secs(5), |f| f.discoverable).expect("visible");
+    let answer = h.ask(Request::Pair {
+        address: ADDRESS.into(),
+    });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+}
+
+/// Field log (a car, 2026-12): the failure of one pairing stayed published into the next, so the
+/// player showed it as the new one's and offered "Try Again" while that one ran.
+fn a_new_pairing_starts_without_the_last_failure() {
+    let fake = Fake {
+        stranger: true,
+        pair_fails: 1,
+        pair_held: true,
+        ..Fake::default()
+    };
+    let Some(h) = Harness::start("stale", fake) else {
+        return;
+    };
+    pair_the_car(&h);
+    h.until(Duration::from_secs(5), |s| s.failure.is_some())
+        .expect("the first pairing failed");
+    let answer = h.ask(Request::Pair {
+        address: ADDRESS.into(),
+    });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    let pairing = h
+        .link(Duration::from_secs(5), Link::Pairing)
+        .expect("pairing again");
+    assert_eq!(pairing.failure, None, "the old failure is gone");
+}
+
+/// Field log: a second Pair while one ran was answered InProgress, and the player then cancelled
+/// its own pairing.
+fn a_second_pair_leaves_the_first_alone() {
+    let fake = Fake {
+        stranger: true,
+        pair_held: true,
+        ..Fake::default()
+    };
+    let Some(h) = Harness::start("twice", fake) else {
+        return;
+    };
+    pair_the_car(&h);
+    h.link(Duration::from_secs(5), Link::Pairing)
+        .expect("pairing");
+    let answer = h.ask(Request::Pair {
+        address: ADDRESS.into(),
+    });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    assert!(h
+        .until(Duration::from_secs(1), |s| s.failure.is_some())
+        .is_none());
+    let fake = h.fake();
+    assert_eq!((fake.pairs, fake.cancels), (1, 0));
+}
+
+/// A Pair of a car that is pairing from its own side leaves that pairing alone: while the owner's
+/// question is shown no call is made, and BlueZ's InProgress is no failure.
+fn a_pair_during_the_cars_own_pairing_leaves_it_alone() {
+    let fake = Fake {
+        stranger: true,
+        ..Fake::default()
+    };
+    let Some(h) = Harness::start("asked", fake) else {
+        return;
+    };
+    h.until(LONG, |s| s.powered && !s.devices.is_empty())
+        .expect("powered");
+    fake_until(&h, Duration::from_secs(5), |f| f.agent.is_some()).expect("agent registered");
+    let answer = h.ask(Request::Scan { on: true });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    let _ = h.control.send(Control::Pair);
+    h.until(Duration::from_secs(5), |s| s.pairing.is_some())
+        .expect("asked");
+    let answer = h.ask(Request::Pair {
+        address: ADDRESS.into(),
+    });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    assert!(h
+        .until(Duration::from_secs(1), |s| s.failure.is_some())
+        .is_none());
+    assert_eq!(
+        h.fake().pairs,
+        0,
+        "the owner's question is still the pairing"
+    );
+    drop(h);
+
+    // Nor between the owner's yes and the bond, while the car's link is up.
+    let fake = Fake {
+        stranger: true,
+        connected: true,
+        ..Fake::default()
+    };
+    let Some(h) = Harness::start("welcomed", fake) else {
+        return;
+    };
+    h.until(LONG, |s| s.powered && !s.devices.is_empty())
+        .expect("powered");
+    fake_until(&h, Duration::from_secs(5), |f| f.agent.is_some()).expect("agent registered");
+    let _ = h.control.send(Control::Pair);
+    h.until(Duration::from_secs(5), |s| s.pairing.is_some())
+        .expect("asked");
+    for request in [
+        Request::Confirm { accept: true },
+        Request::Pair {
+            address: ADDRESS.into(),
+        },
+    ] {
+        let answer = h.ask(request);
+        assert!(answer.contains("\"ok\":true"), "{answer}");
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(h.fake().pairs, 0, "the car is bonding");
+    drop(h);
+
+    let fake = Fake {
+        stranger: true,
+        pairing: true,
+        ..Fake::default()
+    };
+    let Some(h) = Harness::start("theirs", fake) else {
+        return;
+    };
+    pair_the_car(&h);
+    fake_until(&h, Duration::from_secs(5), |f| f.pairs == 1).expect("asked BlueZ");
+    assert!(h
+        .until(Duration::from_secs(1), |s| s.failure.is_some())
+        .is_none());
+    assert_eq!(h.fake().cancels, 0);
+}
+
+/// A failed pairing of our own does not end the search's visibility: the car can still pair from
+/// its side.
+fn a_failed_pairing_leaves_the_search_visible() {
+    let fake = Fake {
+        stranger: true,
+        pair_fails: 1,
+        ..Fake::default()
+    };
+    let Some(h) = Harness::start("visible", fake) else {
+        return;
+    };
+    pair_the_car(&h);
+    h.until(Duration::from_secs(5), |s| s.failure.is_some())
+        .expect("failed");
+    fake_until(&h, Duration::from_secs(5), |f| f.cancels == 1).expect("cancelled");
+    let fake = h.fake();
+    assert!(fake.discoverable && fake.pairable, "still visible");
+}
+
+/// Field log: a sleep that cut a connect short told the owner "Couldn't connect".
+fn a_sleep_is_no_failed_connect() {
+    let fake = Fake {
+        connect_held: true,
+        ..Fake::default()
+    };
+    let Some(h) = Harness::start("cut", fake) else {
+        return;
+    };
+    h.until(LONG, |s| s.powered && !s.devices.is_empty())
+        .expect("powered");
+    let answer = h.ask(Request::Connect {
+        address: ADDRESS.into(),
+    });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    // Every try of the episode is cut by a sleep, the last one too.
+    for tried in 1..=3 {
+        fake_until(&h, LONG, |f| f.connects == tried).expect("paging");
+        for request in [
+            Request::Quiesce {
+                radio: Radio::Bluetooth,
+            },
+            Request::Restore {
+                radio: Radio::Bluetooth,
+            },
+        ] {
+            let answer = h.ask(request);
+            assert!(answer.contains("\"ok\":true"), "{answer}");
+        }
+    }
+    assert!(h
+        .until(Duration::from_secs(1), |s| s.failure.is_some())
+        .is_none());
+}
+
+/// A sleep that ends a pairing is no failure to tell either.
+fn a_sleep_is_no_failed_pairing() {
+    let fake = Fake {
+        stranger: true,
+        pair_held: true,
+        ..Fake::default()
+    };
+    let Some(h) = Harness::start("asleep", fake) else {
+        return;
+    };
+    pair_the_car(&h);
+    h.link(Duration::from_secs(5), Link::Pairing)
+        .expect("pairing");
+    let answer = h.ask(Request::Quiesce {
+        radio: Radio::Bluetooth,
+    });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    assert!(h
+        .until(Duration::from_secs(1), |s| s.failure.is_some())
+        .is_none());
+}
+
 /// Y2Reborn #217: the owner names the player. BlueZ gets the name as the adapter's Alias and the
 /// published state shows it; a name too long is refused and changes nothing; an empty one puts
 /// main.conf's back.
@@ -1176,5 +1453,11 @@ fn field_failures_against_a_fake_bluez() {
     pair_on_paired_headphones_pairs_them_again();
     a_car_pairs_from_its_side();
     a_car_asks_for_a_pin();
+    a_new_pairing_starts_without_the_last_failure();
+    a_second_pair_leaves_the_first_alone();
+    a_pair_during_the_cars_own_pairing_leaves_it_alone();
+    a_failed_pairing_leaves_the_search_visible();
+    a_sleep_is_no_failed_connect();
+    a_sleep_is_no_failed_pairing();
     the_owner_renames_the_player();
 }

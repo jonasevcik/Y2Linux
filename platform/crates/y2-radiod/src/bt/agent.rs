@@ -53,6 +53,13 @@ impl Agent {
             .as_ref()
             .map(|(_, pairing, _)| pairing.clone())
     }
+
+    /// Whether the device's own pairing is under way with the owner: its question is shown, or
+    /// the yes is given and its link is still up (BlueZ bonds it then).
+    pub fn theirs(&self, path: &str, connected: bool) -> bool {
+        let welcomed = self.welcomed.as_ref().is_some_and(|(p, _, _)| p == path);
+        self.shown().is_some_and(|q| q.device == path) || (connected && welcomed)
+    }
 }
 
 /// A fresh 4-digit PIN from the kernel's random pool; `None` when it cannot be read (the request
@@ -124,6 +131,8 @@ impl Controller {
                 self.pairing.pin = None;
                 if let Some((old, _, _)) = self.pairing.question.take() {
                     bus.send(rejected(&old));
+                    self.journal
+                        .event("agent_cancelled", serde_json::json!({"member": member}));
                 }
                 bus.send(message.method_return());
             }
@@ -151,13 +160,13 @@ impl Controller {
                 // A device that shows its code again (DisplayPasskey with the digits typed so
                 // far) replaces the one shown; the answer to BlueZ is of no use to it.
                 let showing = |m: &Message| m.member().as_deref() == Some("DisplayPasskey");
-                if member == "DisplayPasskey"
+                let again = member == "DisplayPasskey"
                     && self
                         .pairing
                         .question
                         .as_ref()
-                        .is_some_and(|(m, _, _)| showing(m))
-                {
+                        .is_some_and(|(m, _, _)| showing(m));
+                if again {
                     if let Some((old, _, _)) = self.pairing.question.take() {
                         bus.send(old.method_return());
                     }
@@ -198,6 +207,13 @@ impl Controller {
                         .unwrap_or_else(|_| "Type the number shown".into()),
                     _ => "Allow audio device?".into(),
                 };
+                if !again {
+                    let own = self.in_flight(|k| matches!(k, Kind::Pair(_)));
+                    self.journal.event(
+                        "agent_asked",
+                        serde_json::json!({"member": member, "own": own}),
+                    );
+                }
                 self.pairing.pin = pin;
                 self.pairing.question.replace((
                     message,
@@ -316,6 +332,22 @@ impl Controller {
             Err(error) => self
                 .journal
                 .event("visible_failed", serde_json::json!({"error": error})),
+        }
+    }
+
+    /// A pairing of our own failed: a search's visibility runs on, so the other device can
+    /// still pair from its side; else the window closes.
+    pub(super) fn end_own_pairing_window(&mut self) {
+        let left = self
+            .pairing
+            .visible_until
+            .and_then(|at| at.checked_duration_since(Instant::now()));
+        match left.filter(|left| left.as_secs() > 0) {
+            // As long as the visibility: BlueZ's own timer closes it.
+            Some(left) => {
+                let _ = self.open_pairing_window(left);
+            }
+            None => self.close_pairing_window(),
         }
     }
 

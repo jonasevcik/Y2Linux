@@ -13,7 +13,7 @@ document links, rather than relocating or deleting proof. See the
 [shared knowledge rules](KNOWLEDGE_BASE.md)
 and the other repository's catalog for product-wide context.
 
-Indexed pages: **388**. Explicit scope notices: **228**.
+Indexed pages: **389**. Explicit scope notices: **229**.
 
 ## Entry
 

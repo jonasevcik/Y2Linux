@@ -2,7 +2,7 @@
 
 <!-- knowledge-base-scope: retained-research-/-scoped-evidence -->
 > **Research record.** Dated measurements from one unit; the branch `hires-24bit` holds the experimental path
-> (`kernel/audio/y2-hires.c`, PCM `hw:Y2Audio,3`, and Reborn's opt-in setting).
+> (`kernel/audio/y2-hires.c`, PCM `hw:Y2Audio,4`, and Reborn's opt-in setting).
 
 Status: the 24-bit PCM plays stereo 24-bit at 44.1 and 48 kHz with the low bits reaching the DAC (measured with a
 microphone). Its pops at high output levels came from the RGU watchdog. The fix, which stops the watchdog while the stream
@@ -85,7 +85,7 @@ Lab modules (the production kernel has no ftrace) timed each stall in the stream
 
 | Run (Wi-Fi off) | Stalls of 100 us or more | Spacing |
 | --- | --- | --- |
-| `aplay` to `hw:Y2Audio,3`, Reborn stopped, 90 s | 5, 131-154 us | exactly 15 500 ms |
+| `aplay` to `hw:Y2Audio,4`, Reborn stopped, 90 s | 5, 131-154 us | exactly 15 500 ms |
 | same with Reborn's UI running, 90 s | 6, 123-156 us | exactly 15 500 ms |
 | Reborn playing 24/48 and 24/44.1 FLAC, 120 s | 8, 126-154 us | exactly 15 500 ms |
 | userspace pinger on `/dev/watchdog` (`watchdog -t 10`), 60 s | 6, 125-152 us | exactly 10 000 ms |

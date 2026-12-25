@@ -1,0 +1,27 @@
+From 582ec38249f11a91e1300b61a7690b41ecbdb773 Mon Sep 17 00:00:00 2001
+From: Pauli Virtanen <pav@iki.fi>
+Date: Sun, 16 Aug 2026 00:04:48 +0300
+Subject: [PATCH] media: fix wrong argument to lp_get_uid() in avrcp-player
+
+In track_changed(), lp_get_uid() is passed struct local_player although
+player_link is expected, which is ASAN crash.  It takes void * since
+it's avrcp_player_cb callback function, so wasn't caught by compiler.
+
+Pass the right object. Fixes AddressSanitizer: heap-buffer-overflow
+---
+ profiles/audio/avrcp-player.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/profiles/audio/avrcp-player.c b/profiles/audio/avrcp-player.c
+index d335e7ef67..43db0dc450 100644
+--- a/profiles/audio/avrcp-player.c
++++ b/profiles/audio/avrcp-player.c
+@@ -198,7 +198,7 @@ static void track_position(uint32_t old, uint32_t position, void *user_data)
+ static void track_changed(void *user_data)
+ {
+ 	struct player_link *p = user_data;
+-	uint64_t uid = lp_get_uid(p->lp);
++	uint64_t uid = lp_get_uid(p);
+ 
+ 	avrcp_player_event(p->avrcp, AVRCP_EVENT_TRACK_CHANGED, &uid);
+ 	avrcp_player_event(p->avrcp, AVRCP_EVENT_TRACK_REACHED_START, NULL);

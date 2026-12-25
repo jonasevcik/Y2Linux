@@ -1,0 +1,20 @@
+From: Y2Linux
+Subject: [PATCH] media: take the total number of tracks from a local player
+
+A player registered over D-Bus can give a track's number but not how many
+there are, although AVRCP carries both (attributes 4 and 5) and avrcp.c
+already maps "NumberOfTracks". MPRIS has no key for it, so the player sends
+"y2:numberOfTracks", an int32 as xesam:trackNumber is.
+---
+--- a/profiles/audio/media.c
++++ b/profiles/audio/media.c
+@@ -2517,6 +2517,9 @@
+ 		} else if (strcasecmp(key, "xesam:trackNumber") == 0) {
+ 			if (!parse_int32_metadata(mp, "TrackNumber", &var))
+ 				return FALSE;
++		} else if (strcasecmp(key, "y2:numberOfTracks") == 0) {
++			if (!parse_int32_metadata(mp, "NumberOfTracks", &var))
++				return FALSE;
+ 		} else
+ 			DBG("%s not supported, ignoring", key);
+ 

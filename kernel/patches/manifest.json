@@ -130,7 +130,7 @@
       "path": "sound/soc/mediatek/Kconfig",
       "patch": "0022-mt6582-audio-Kconfig.patch",
       "base_sha256": "0bb03979e1b171cccf16fb727332cc24413794442e571c31a73745acd542ad70",
-      "result_sha256": "db3710fb9d8e380514d524e71f91557ed2e465f7ca08f008794d8f07a22feb95"
+      "result_sha256": "e6a30bf818f46648880110475c8cb902d21e4531690aa4c8e8e91aedc0f3d847"
     },
     {
       "path": "drivers/mmc/core/block.c",
@@ -178,7 +178,7 @@
       "path": "sound/soc/codecs/cs43130.c",
       "patch": "0030-cs43130-system-pm.patch",
       "base_sha256": "e3f2d840943600a6cb9d474ba367b1bb6a225cd98fc502f3c09570a7d6033099",
-      "result_sha256": "08084791b2bf6ba9c9dc13c3482ef17e5c5abb476d2370fa3e096ab349bd738e"
+      "result_sha256": "b35d32e3ba4a8e39de7e9248028e7db4cb56c4428226e7ae7e1c47b5df18ef40"
     },
     {
       "path": "drivers/usb/gadget/legacy/cdc2.c",
@@ -202,7 +202,7 @@
       "path": "drivers/watchdog/mtk_wdt.c",
       "patch": "0037-mt6582-consys-reset.patch",
       "base_sha256": "6e8230dff7db590f16bdc83918220da48be57c8a594cd3f0917f4c0e0018da9b",
-      "result_sha256": "689116af76c892088b3cc8a18a9af2787563f6f65a202a4f6e9b144255e4fdac"
+      "result_sha256": "42dbb2ecbc0b04e3fa89cc8c8ad80523ea70d7c80e3e4a64d6307f2d9623be8b"
     },
     {
       "path": "drivers/gpu/drm/lima/lima_drv.c",

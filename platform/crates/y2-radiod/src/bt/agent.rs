@@ -36,6 +36,9 @@ pub struct Agent {
     welcomed: Option<(String, Instant, bool)>,
     /// The welcomed device's link dropped since: a later one is not its pairing.
     welcome_lost: bool,
+    /// A code asked over this link for a device the player already holds a bond for (a car that
+    /// forgot the player): nothing else tells when that pairing ends.
+    pub(super) repairing: Option<(String, Instant)>,
     /// The owner asked for the search behind `visible_until` (the repair of saved headphones
     /// searches too, and is no invitation to others).
     pub(super) searched: bool,
@@ -75,9 +78,19 @@ impl Agent {
         }
     }
 
+    /// Whether a bonded device's new pairing may still be under way (`WELCOME_WITHIN` at most).
+    pub fn again(&self, path: &str, now: Instant) -> bool {
+        self.repairing
+            .as_ref()
+            .is_some_and(|(p, at)| p == path && *at + WELCOME_WITHIN > now)
+    }
+
     /// The link to `path` ended: its code is nothing to compare any more.
     pub fn link_lost(&mut self, path: &str) {
         self.drop_answered(Some(path));
+        if self.repairing.as_ref().is_some_and(|(p, _)| p == path) {
+            self.repairing = None;
+        }
         if self.welcomed.as_ref().is_some_and(|(p, _, _)| p == path) {
             self.welcome_lost = true;
         }
@@ -179,6 +192,12 @@ impl Controller {
                     .map(|p| p.to_string())
                     .unwrap_or_default();
                 let address = self.world.devices.values().find(|d| d.path == device);
+                if matches!(member.as_str(), "RequestConfirmation" | "RequestPinCode")
+                    && address.is_some_and(|d| d.paired && d.bonded)
+                    && (self.pairing.question.as_ref()).is_none_or(|(_, q, _)| q.device == device)
+                {
+                    self.pairing.repairing = Some((device.clone(), Instant::now()));
+                }
                 let picked = address.is_some_and(|d| {
                     self.in_flight(|k| matches!(k, Kind::Pair(a) if *a == d.address))
                 });
@@ -358,6 +377,11 @@ impl Controller {
         if self.in_flight(|k| matches!(k, Kind::Pair(a) if *a == address)) {
             self.cancel_pairing(&address);
             self.pairing.cancelled = Some(address);
+        } else if self.pairing.again(path, Instant::now()) {
+            // A car that forgot the player, its old bond still here: end the link and keep the
+            // bond, since that pairing may have finished already.
+            self.pairing.welcomed = None;
+            let _ = self.user_disconnect(&address);
         } else {
             self.pairing.welcomed = None;
             let _ = self.forget(&address);
@@ -405,7 +429,11 @@ impl Controller {
             if !bonded {
                 return;
             }
-            self.pairing.drop_answered(Some(&path));
+            // A car that forgot the player shows as bonded by the old key at once: its code
+            // stays for its owner to compare.
+            if !self.pairing.again(&path, Instant::now()) {
+                self.pairing.drop_answered(Some(&path));
+            }
             self.close_pairing_window();
             if let Err(message) = self.trust(&address) {
                 self.pairing.welcomed = None;

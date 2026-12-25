@@ -190,6 +190,19 @@ impl Controller {
         self.fail("connect_failed", &message, Some(&dev.address));
     }
 
+    /// Whether a pairing with `dev` may be under way, so that its link is left alone: our Pair is
+    /// out, its code was asked for, or its link has no bond and is young enough for that to come.
+    fn pairing_with(&self, dev: &world::Dev, now: Instant) -> bool {
+        let new_link = !(dev.paired && dev.bonded)
+            && (self.records.get(&dev.address))
+                .and_then(|record| record.connected_since)
+                .is_some_and(|at| now.duration_since(at) < links::HALF_CONNECTED);
+        new_link
+            || self.in_flight(|k| matches!(k, Kind::Pair(a) if *a == dev.address))
+            || self.pairing.theirs(&dev.path, dev.connected)
+            || self.pairing.again(&dev.path, now)
+    }
+
     /// Deadlines: calls, the pairing question, the scan, connects that stopped moving.
     pub(super) fn expire(&mut self, now: Instant) {
         self.expire_calls(now);
@@ -197,12 +210,17 @@ impl Controller {
         if self.discovery.as_ref().is_some_and(|d| d.until <= now) {
             self.stop_discovery(true);
         }
+        let devices = self.world.devices.values();
+        let pairing: Vec<String> = devices
+            .filter(|d| self.pairing_with(d, now))
+            .map(|d| d.address.clone())
+            .collect();
         for (address, record) in &mut self.records {
-            let unset = self
-                .world
-                .devices
-                .get(address)
-                .is_some_and(|d| d.connected && d.audio && !self.world.set_up(d));
+            // A device still pairing is connected with no services set up while it waits for its
+            // code, longer than `HALF_CONNECTED`: not half connected.
+            let unset = self.world.devices.get(address).is_some_and(|d| {
+                d.connected && d.audio && !pairing.contains(address) && !self.world.set_up(d)
+            });
             record.unset_since = unset.then(|| record.unset_since.unwrap_or(now));
         }
         let stuck: Vec<String> = self
@@ -397,7 +415,9 @@ impl Controller {
                 return;
             }
             for other in others {
-                self.disconnect(&other.address, Kind::Disconnect(other.address.clone()));
+                if !self.pairing_with(&other, now) {
+                    self.disconnect(&other.address, Kind::Disconnect(other.address.clone()));
+                }
             }
             return;
         }
@@ -441,6 +461,8 @@ impl Controller {
         record.connecting = None;
         record.in_progress = false;
         record.connected_since = None;
+        // Its half-connected time starts again: the next step waits as long as this one did.
+        record.unset_since = None;
         record.cancels += 1;
         let wanted = if record.cancels >= 2 {
             Rung::PowerCycle

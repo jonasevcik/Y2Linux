@@ -434,6 +434,8 @@ enum Control {
     Pair,
     /// BlueZ bonded the car.
     Bond,
+    /// BlueALSA shows the audio stream of a device connected without one so far.
+    Stream,
     /// The car opens its audio: BlueZ asks the agent (from another thread, as BlueZ waits).
     Authorize(String),
     /// An older car asks for a PIN (`RequestPinCode`) or the owner's typing of its digits
@@ -467,6 +469,11 @@ fn act(fake: &Arc<Mutex<Fake>>, control: Control, connection: &Connection) {
             return;
         }
         Control::Bond => fake.lock().expect("fake").paired = true,
+        Control::Stream => {
+            fake.lock().expect("fake").no_pcm = false;
+            let _ = connection.send(pcm_event(true));
+            return;
+        }
         Control::Finish(_) => return,
         Control::OtherPair => {
             let question = Message::new_method_call(
@@ -1140,7 +1147,11 @@ fn a_car_that_pairs_again_is_left_alone() {
 /// The old bond does not mean the new pairing is done: its code stays for the car's owner to
 /// compare.
 fn a_car_that_pairs_again_keeps_its_code_on_screen() {
-    let Some(h) = Harness::start("againcode", Fake::default()) else {
+    let car = Fake {
+        no_pcm: true,
+        ..Fake::default()
+    };
+    let Some(h) = Harness::start("againcode", car) else {
         return;
     };
     h.until(LONG, |s| s.powered && !s.devices.is_empty())
@@ -1169,6 +1180,21 @@ fn a_car_that_pairs_again_keeps_its_code_on_screen() {
         again.is_none(),
         "the player paged the car it was told to leave"
     );
+    // It pairs again, and this time audio comes up: the pairing is over, and so is its code.
+    for on in [false, true] {
+        let answer = h.ask(Request::Scan { on });
+        assert!(answer.contains("\"ok\":true"), "{answer}");
+    }
+    let _ = h.control.send(Control::Arrive);
+    let _ = h.control.send(Control::AskCode(
+        h._bus.address.clone(),
+        "RequestConfirmation",
+    ));
+    h.until(Duration::from_secs(5), |s| s.pairing.is_some())
+        .expect("shown again");
+    let _ = h.control.send(Control::Stream);
+    h.until(Duration::from_secs(5), |s| s.pairing.is_none())
+        .expect("the code goes once audio is up");
 }
 
 /// A link without a bond counts as pairing only until a code would have come: a leftover one

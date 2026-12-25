@@ -272,6 +272,7 @@ impl Controller {
         self.reconcile_discovery();
         self.repair_found(now);
         self.adopt_welcomed();
+        self.drop_code_once_audio_is_up();
         self.look_up_services(now);
         self.reconcile_target(now);
         let ready: Vec<String> = self
@@ -452,6 +453,19 @@ impl Controller {
             "connect_attempt",
             serde_json::json!({"address": target, "attempt": attempt}),
         );
+    }
+
+    /// The player shows an answered code until its pairing is over. A car that forgot the player
+    /// shows as bonded by the old key all along: its audio coming up is what says it is done.
+    fn drop_code_once_audio_is_up(&mut self) {
+        let Some(shown) = self.pairing.shown().filter(|p| p.answered) else {
+            return;
+        };
+        let dev = self.world.devices.values().find(|d| d.path == shown.device);
+        if dev.is_some_and(|d| d.connected && self.world.pcm_for(&d.address).is_some()) {
+            self.pairing.drop_answered(Some(&shown.device));
+            self.pairing.repairing = None;
+        }
     }
 
     /// Ask BlueZ to connect the device's A2DP sink; it looks the device's services up first when

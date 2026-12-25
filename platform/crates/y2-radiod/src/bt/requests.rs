@@ -19,20 +19,29 @@ impl Controller {
         self.dirty = true;
         let reply = match request {
             Request::BluetoothPower { on, persist } => self.set_power(on, persist),
-            Request::Scan { on } => self.scan(on),
+            Request::Scan { on } => {
+                let reply = self.scan(on);
+                self.pairing.searched |= on && reply.ok;
+                reply
+            }
             Request::Pair { address } => self.pair(&address),
             Request::Connect { address } => self.connect(&address),
             Request::Disconnect { address } => self.user_disconnect(&address),
             Request::Forget { address } => self.forget(&address),
-            Request::Confirm { accept } => match self.confirm(accept) {
-                true => {
+            Request::Confirm { accept } => {
+                let shown = self.pairing.shown().filter(|p| p.answered);
+                if self.confirm(accept) {
+                    if let Some(shown) = shown.filter(|_| !accept) {
+                        self.abandon_pairing(&shown.device);
+                    }
                     // The owner's own answer; a timeout or a sleep answers too.
                     self.journal
                         .event("agent_answered", serde_json::json!({"accept": accept}));
                     Reply::done()
+                } else {
+                    Reply::refused("no_pairing_question")
                 }
-                false => Reply::refused("no_pairing_question"),
-            },
+            }
             Request::CodecPreference { preference } => self.preference(&preference),
             Request::DeviceName { name } => self.rename(&name),
             Request::Volume { address, volume } => self.volume(&address, volume),
@@ -91,6 +100,7 @@ impl Controller {
         } else {
             self.asked = None;
             self.stop_discovery(false);
+            self.pairing.drop_answered(None);
             self.close_pairing_window();
         }
         if on {
@@ -195,6 +205,7 @@ impl Controller {
         if theirs || self.in_flight(|k| matches!(k, Kind::Pair(a) if a == address)) {
             return Reply::done();
         }
+        self.pairing.cancelled = None;
         if saved {
             return self.pair_again(address);
         }
@@ -228,6 +239,7 @@ impl Controller {
             return reply;
         }
         self.repair = Some((address.to_owned(), Instant::now() + PAIR_DEADLINE));
+        self.pairing.searched = false;
         self.scan(true)
     }
 
@@ -288,7 +300,7 @@ impl Controller {
         Reply::done()
     }
 
-    fn forget(&mut self, address: &str) -> Reply {
+    pub(super) fn forget(&mut self, address: &str) -> Reply {
         let (Some(owner), Some(adapter), Some(path)) = (
             self.world.bluez.clone(),
             self.world.adapter.as_ref().map(|a| a.path.clone()),

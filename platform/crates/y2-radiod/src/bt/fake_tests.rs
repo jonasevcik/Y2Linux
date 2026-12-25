@@ -26,6 +26,7 @@ use std::{
 use y2p_contract::radiod::{Ended, Link, Radio, Request, Service};
 
 const ADAPTER: &str = "/org/bluez/hci0";
+const OTHER: &str = "/org/bluez/hci0/dev_11_22_33_44_55_66";
 const DEVICE: &str = "/org/bluez/hci0/dev_12_34_56_78_90_AB";
 const ADDRESS: &str = "12:34:56:78:90:AB";
 const TRANSPORT: &str = "/org/bluez/hci0/dev_12_34_56_78_90_AB/sep1/fd0";
@@ -399,6 +400,10 @@ enum Control {
     /// An older car asks for a PIN (`RequestPinCode`) or the owner's typing of its digits
     /// (`RequestPasskey`): from another thread, as BlueZ waits.
     AskCode(String, &'static str),
+    /// Another device pairs from its side while the car's pairing is under way.
+    OtherPair,
+    /// BlueZ answers the held `Pair`: true with success.
+    Finish(bool),
 }
 
 fn act(fake: &Arc<Mutex<Fake>>, control: Control, connection: &Connection) {
@@ -423,6 +428,19 @@ fn act(fake: &Arc<Mutex<Fake>>, control: Control, connection: &Connection) {
             return;
         }
         Control::Bond => fake.lock().expect("fake").paired = true,
+        Control::Finish(_) => return,
+        Control::OtherPair => {
+            let question = Message::new_method_call(
+                agent(),
+                super::agent::PATH,
+                "org.bluez.Agent1",
+                "RequestConfirmation",
+            )
+            .expect("call")
+            .append2(DbusPath::from(OTHER), 654_321u32);
+            let _ = connection.send(question);
+            return;
+        }
         Control::Authorize(bus) => {
             let (fake, agent) = (fake.clone(), agent());
             std::thread::spawn(move || {
@@ -450,6 +468,11 @@ fn act(fake: &Arc<Mutex<Fake>>, control: Control, connection: &Connection) {
                 let device = (DbusPath::from(DEVICE),);
                 let answer: Result<(String,), dbus::Error> = if member == "RequestPinCode" {
                     proxy.method_call("org.bluez.Agent1", member, device)
+                } else if member == "RequestConfirmation" {
+                    let number = (DbusPath::from(DEVICE), 123_456u32);
+                    proxy
+                        .method_call::<(), _, _, _>("org.bluez.Agent1", member, number)
+                        .map(|()| ("yes".to_string(),))
                 } else {
                     proxy
                         .method_call::<(u32,), _, _, _>("org.bluez.Agent1", member, device)
@@ -627,7 +650,12 @@ impl Drop for Harness {
 
 /// The calls the fake leaves open, as BlueZ does while it works on them: true when `message` is
 /// one (its failure is kept in `held`, sent when the adapter goes off).
-fn keeps(fake: &Mutex<Fake>, message: &Message, held: &Mutex<Vec<Message>>) -> bool {
+fn keeps(
+    fake: &Mutex<Fake>,
+    message: &Message,
+    held: &Mutex<Vec<Message>>,
+    successes: &Mutex<Vec<Message>>,
+) -> bool {
     let member = message.member().map(|m| m.to_string()).unwrap_or_default();
     let mut fake = fake.lock().expect("fake");
     match member.as_str() {
@@ -640,6 +668,10 @@ fn keeps(fake: &Mutex<Fake>, message: &Message, held: &Mutex<Vec<Message>>) -> b
                 c"Authentication Failed",
             );
             held.lock().expect("held").push(error);
+            successes
+                .lock()
+                .expect("held")
+                .push(message.method_return());
             true
         }
         "ConnectProfile" if fake.connect_held => {
@@ -672,10 +704,12 @@ fn serve(
     let answering = fake.clone();
     let held = Arc::new(Mutex::new(Vec::new()));
     let holding = held.clone();
+    let successes = Arc::new(Mutex::new(Vec::new()));
+    let succeeding = successes.clone();
     connection.start_receive(
         MatchRule::new_method_call(),
         Box::new(move |message, connection| {
-            if !keeps(&answering, &message, &holding) {
+            if !keeps(&answering, &message, &holding, &succeeding) {
                 let reply = answer(&answering, &message, connection);
                 let _ = connection.send(reply);
             }
@@ -686,6 +720,12 @@ fn serve(
     while !stop.load(Ordering::Acquire) {
         let _ = connection.process(Duration::from_millis(50));
         while let Ok(control) = controls.try_recv() {
+            if let Control::Finish(success) = control {
+                let kept = if success { &successes } else { &held };
+                for reply in kept.lock().expect("held").drain(..) {
+                    let _ = connection.send(reply);
+                }
+            }
             act(&fake, control, &connection);
         }
         // The stream is back after a change: BlueALSA announces it.
@@ -1109,13 +1149,25 @@ fn a_car_pairs_from_its_side() {
     assert!(answer.contains("\"ok\":true"), "{answer}");
     fake_until(&h, Duration::from_secs(5), |f| f.discoverable && f.pairable)
         .expect("visible and pairable while searching");
-    let _ = h.control.send(Control::Pair);
-    let asked = h
+    let _ = h.control.send(Control::AskCode(
+        h._bus.address.clone(),
+        "RequestConfirmation",
+    ));
+    // The owner searched: the player says yes at once (a car gives up after about 11 s) and
+    // shows the number.
+    let shown = h
         .until(Duration::from_secs(5), |s| s.pairing.is_some())
-        .expect("the car's number is asked");
-    assert_eq!(asked.pairing.expect("question").display, "Confirm 123456");
-    let answer = h.ask(Request::Confirm { accept: true });
-    assert!(answer.contains("\"ok\":true"), "{answer}");
+        .expect("the car's number is shown");
+    let shown = shown.pairing.expect("notice");
+    assert_eq!(
+        (shown.display.as_str(), shown.answered),
+        ("Confirm 123456", true)
+    );
+    let answered = fake_until(&h, Duration::from_secs(5), |f| f.pin_answer.is_some());
+    assert_eq!(
+        answered.and_then(|f| f.pin_answer),
+        Some(Some("yes".into()))
+    );
     let _ = h.control.send(Control::Authorize(h._bus.address.clone()));
     let authorized = fake_until(&h, Duration::from_secs(5), |f| f.authorized.is_some());
     assert_eq!(
@@ -1129,6 +1181,177 @@ fn a_car_pairs_from_its_side() {
     assert!(!done.pairable, "Pairable put back");
     h.link(LONG, Link::Ready)
         .expect("the car is used for audio");
+}
+
+/// A pairing the owner started on the player is answered at once too; Cancel on the number
+/// still ends it, and so does Cancel for a car that paired from its side.
+fn an_answered_pairing_can_still_be_cancelled() {
+    for own in [true, false] {
+        let fake = Fake {
+            stranger: true,
+            pair_held: true,
+            ..Fake::default()
+        };
+        let name = if own { "ownyes" } else { "theiryes" };
+        let Some(h) = Harness::start(name, fake) else {
+            return;
+        };
+        h.until(LONG, |s| s.powered && !s.devices.is_empty())
+            .expect("powered");
+        fake_until(&h, Duration::from_secs(5), |f| f.agent.is_some()).expect("agent");
+        let request = if own {
+            Request::Pair {
+                address: ADDRESS.into(),
+            }
+        } else {
+            Request::Scan { on: true }
+        };
+        let answer = h.ask(request);
+        assert!(answer.contains("\"ok\":true"), "{answer}");
+        let _ = h.control.send(Control::AskCode(
+            h._bus.address.clone(),
+            "RequestConfirmation",
+        ));
+        h.until(Duration::from_secs(5), |s| {
+            s.pairing.as_ref().is_some_and(|p| p.answered)
+        })
+        .expect("answered and shown");
+        let answer = h.ask(Request::Confirm { accept: false });
+        assert!(answer.contains("\"ok\":true"), "{answer}");
+        h.until(Duration::from_secs(5), |s| s.pairing.is_none())
+            .expect("gone");
+        fake_until(&h, Duration::from_secs(5), |f| {
+            if own {
+                f.cancels == 1
+            } else {
+                f.removes == 1
+            }
+        })
+        .expect("the pairing is ended");
+    }
+    // The other side gives up (the link drops): its number is nothing to compare any more.
+    let fake = Fake {
+        stranger: true,
+        ..Fake::default()
+    };
+    let Some(h) = Harness::start("gaveup", fake) else {
+        return;
+    };
+    h.until(LONG, |s| s.powered && !s.devices.is_empty())
+        .expect("powered");
+    fake_until(&h, Duration::from_secs(5), |f| f.agent.is_some()).expect("agent");
+    let answer = h.ask(Request::Scan { on: true });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    let _ = h.control.send(Control::AskCode(
+        h._bus.address.clone(),
+        "RequestConfirmation",
+    ));
+    h.until(Duration::from_secs(5), |s| s.pairing.is_some())
+        .expect("shown");
+    let _ = h.control.send(Control::Drop("org.bluez.Reason.Remote"));
+    h.until(Duration::from_secs(5), |s| s.pairing.is_none())
+        .expect("gone with the link");
+    let _ = h.control.send(Control::Arrive);
+    h.until(Duration::from_secs(5), |s| {
+        s.devices.iter().any(|d| d.connected)
+    })
+    .expect("the car is back");
+    let answer = h.ask(Request::Pair {
+        address: ADDRESS.into(),
+    });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    fake_until(&h, Duration::from_secs(5), |f| f.pairs == 1).expect("paired from here");
+}
+
+/// What the player says yes to by itself is only what the owner asked for, and their Cancel
+/// holds even when BlueZ had already bonded.
+fn an_answer_stays_within_what_the_owner_asked_for() {
+    let start = |name: &str, fake: Fake| {
+        let h = Harness::start(name, fake)?;
+        h.until(LONG, |s| s.powered && !s.devices.is_empty())
+            .expect("powered");
+        fake_until(&h, Duration::from_secs(5), |f| f.agent.is_some()).expect("agent");
+        Some(h)
+    };
+    let ask_code = |h: &Harness| {
+        let _ = h.control.send(Control::AskCode(
+            h._bus.address.clone(),
+            "RequestConfirmation",
+        ));
+    };
+    let shown = |h: &Harness, answered: bool| {
+        h.until(Duration::from_secs(5), |s| {
+            s.pairing.as_ref().is_some_and(|p| p.answered == answered)
+        })
+    };
+    let pair = Request::Pair {
+        address: ADDRESS.into(),
+    };
+    let held = Fake {
+        stranger: true,
+        pair_held: true,
+        ..Fake::default()
+    };
+    // Cancel after BlueZ bonded: the pairing is removed, and no failure is told.
+    for success in [true, false] {
+        let name = if success { "latecancel" } else { "nofail" };
+        let Some(h) = start(name, held.clone()) else {
+            return;
+        };
+        assert!(h.ask(pair.clone()).contains("\"ok\":true"));
+        ask_code(&h);
+        shown(&h, true).expect("answered");
+        // The car's audio during our own pairing is covered by the pick.
+        let _ = h.control.send(Control::Authorize(h._bus.address.clone()));
+        let fake = fake_until(&h, Duration::from_secs(5), |f| f.authorized.is_some());
+        assert_eq!(fake.and_then(|f| f.authorized), Some(true));
+        assert!(h
+            .ask(Request::Confirm { accept: false })
+            .contains("\"ok\":true"));
+        fake_until(&h, Duration::from_secs(5), |f| f.cancels == 1).expect("cancelled");
+        if success {
+            let _ = h.control.send(Control::Bond);
+        }
+        let _ = h.control.send(Control::Finish(success));
+        if success {
+            fake_until(&h, Duration::from_secs(5), |f| f.removes == 1).expect("removed");
+        }
+        let told = h.until(Duration::from_secs(2), |s| s.failure.is_some());
+        assert!(told.is_none(), "the owner's own cancel is no failure");
+        assert!(!h.fake().trusted);
+    }
+    // Pressing Pair on saved headphones searches for them: no search of the owner's, so a
+    // device that asks in that time is a question.
+    let repair = Fake {
+        pair_fails: 1,
+        ..Fake::default()
+    };
+    let Some(h) = start("repairasks", repair) else {
+        return;
+    };
+    assert!(h.ask(pair.clone()).contains("\"ok\":true"));
+    h.until(LONG, |s| s.failure.is_some())
+        .expect("the repair pairing failed");
+    ask_code(&h);
+    assert!(shown(&h, false).is_some(), "asked, not answered");
+    // While one device is welcome, another one is a question.
+    let Some(h) = start(
+        "otherasks",
+        Fake {
+            stranger: true,
+            ..Fake::default()
+        },
+    ) else {
+        return;
+    };
+    assert!(h.ask(Request::Scan { on: true }).contains("\"ok\":true"));
+    let _ = h.control.send(Control::Pair);
+    shown(&h, true).expect("the car is answered");
+    assert!(h
+        .ask(Request::Confirm { accept: true })
+        .contains("\"ok\":true"));
+    let _ = h.control.send(Control::OtherPair);
+    assert!(shown(&h, false).is_some(), "asked, not answered");
 }
 
 /// Y2Reborn #239: an older car head unit asks for a PIN. The player answers with a fresh 4-digit
@@ -1146,36 +1369,54 @@ fn a_car_asks_for_a_pin() {
     };
     h.until(LONG, |s| s.powered).expect("powered");
     fake_until(&h, Duration::from_secs(5), |f| f.agent.is_some()).expect("agent registered");
-    let answer = h.ask(Request::Scan { on: true });
-    assert!(answer.contains("\"ok\":true"), "{answer}");
     let bus = h._bus.address.clone();
     let ask = |member| {
         h.fake.lock().expect("fake").pin_answer = None;
         let _ = h.control.send(Control::AskCode(bus.clone(), member));
     };
+    let shown_pin = |state: Bluetooth| {
+        let pairing = state.pairing.expect("shown");
+        let pin = pairing.display.strip_prefix("Type PIN ").expect("PIN text");
+        assert!(
+            pin.len() == 4 && pin.bytes().all(|b| b.is_ascii_digit()),
+            "{}",
+            pairing.display
+        );
+        (pin.to_owned(), pairing.answered)
+    };
+    let answered = || {
+        fake_until(&h, Duration::from_secs(5), |f| f.pin_answer.is_some())
+            .expect("the car's request is answered")
+            .pin_answer
+    };
+    // Not searching: the owner is asked.
     ask("RequestPinCode");
     let asked = h
         .until(Duration::from_secs(5), |s| s.pairing.is_some())
         .expect("the PIN is shown");
-    let display = asked.pairing.expect("question").display;
-    let pin = display.strip_prefix("Type PIN ").expect("PIN text");
-    assert!(
-        pin.len() == 4 && pin.bytes().all(|b| b.is_ascii_digit()),
-        "{display}"
-    );
+    let (pin, was_answered) = shown_pin(asked);
+    assert!(!was_answered);
     let answer = h.ask(Request::Confirm { accept: true });
     assert!(answer.contains("\"ok\":true"), "{answer}");
-    let done = fake_until(&h, Duration::from_secs(5), |f| f.pin_answer.is_some())
-        .expect("the car's request is answered");
-    assert_eq!(done.pin_answer, Some(Some(pin.to_owned())), "the shown PIN");
+    assert_eq!(answered(), Some(Some(pin)), "the shown PIN");
     ask("RequestPinCode");
     h.until(Duration::from_secs(5), |s| s.pairing.is_some())
         .expect("asked again");
     let answer = h.ask(Request::Confirm { accept: false });
     assert!(answer.contains("\"ok\":true"), "{answer}");
-    let done =
-        fake_until(&h, Duration::from_secs(5), |f| f.pin_answer.is_some()).expect("answered");
-    assert_eq!(done.pin_answer, Some(None), "no: refused");
+    assert_eq!(answered(), Some(None), "no: refused");
+    // Searching: the PIN goes to BlueZ at once and stays on the screen to be typed.
+    let answer = h.ask(Request::Scan { on: true });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    fake_until(&h, Duration::from_secs(5), |f| f.discoverable).expect("visible");
+    ask("RequestPinCode");
+    let shown = h
+        .until(Duration::from_secs(5), |s| {
+            s.pairing.as_ref().is_some_and(|p| p.answered)
+        })
+        .expect("the PIN is shown");
+    let (pin, _) = shown_pin(shown);
+    assert_eq!(answered(), Some(Some(pin)), "the shown PIN");
     ask("RequestPasskey");
     let done =
         fake_until(&h, Duration::from_secs(5), |f| f.pin_answer.is_some()).expect("answered");
@@ -1258,8 +1499,6 @@ fn a_pair_during_the_cars_own_pairing_leaves_it_alone() {
     h.until(LONG, |s| s.powered && !s.devices.is_empty())
         .expect("powered");
     fake_until(&h, Duration::from_secs(5), |f| f.agent.is_some()).expect("agent registered");
-    let answer = h.ask(Request::Scan { on: true });
-    assert!(answer.contains("\"ok\":true"), "{answer}");
     let _ = h.control.send(Control::Pair);
     h.until(Duration::from_secs(5), |s| s.pairing.is_some())
         .expect("asked");
@@ -1452,6 +1691,8 @@ fn field_failures_against_a_fake_bluez() {
     a_refused_absolute_volume_falls_back_to_the_players();
     pair_on_paired_headphones_pairs_them_again();
     a_car_pairs_from_its_side();
+    an_answered_pairing_can_still_be_cancelled();
+    an_answer_stays_within_what_the_owner_asked_for();
     a_car_asks_for_a_pin();
     a_new_pairing_starts_without_the_last_failure();
     a_second_pair_leaves_the_first_alone();

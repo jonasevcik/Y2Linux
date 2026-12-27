@@ -27,7 +27,7 @@ refused, ask once more 2 s later.
  #define AVRCP_CHARSET_UTF8		106
  
  #define AVRCP_BROWSING_TIMEOUT		1
-@@ -250,6 +256,9 @@
+@@ -253,6 +259,9 @@
  	uint16_t supported_events;
  	uint8_t transaction;
  	struct pending_pdu *pending_pdu;
@@ -37,7 +37,7 @@ refused, ask once more 2 s later.
  };
  
  struct passthrough_handler {
-@@ -1997,7 +2006,20 @@
+@@ -2065,6 +2074,19 @@
  					avrcp_handle_play_item },
  		{ },
  };
@@ -45,7 +45,7 @@ refused, ask once more 2 s later.
 +static void avrcp_remote_heard(struct avrcp *session)
 +{
 +	session->remote_heard = true;
- 
++
 +	if (!session->browsing_waiting)
 +		return;
 +
@@ -54,11 +54,10 @@ refused, ask once more 2 s later.
 +	session->browsing_timer = 0;
 +	avctp_connect_browsing(session->conn);
 +}
-+
+ 
  /* handle vendordep pdu inside an avctp packet */
  static size_t handle_vendordep_pdu(struct avctp *conn, uint8_t transaction,
- 					uint8_t *code, uint8_t *subunit,
-@@ -2017,6 +2039,8 @@
+@@ -2085,6 +2107,8 @@
  	DBG("AVRCP PDU 0x%02X, company 0x%06X len 0x%04X",
  			pdu->pdu_id, company_id, be16_to_cpu(pdu->params_len));
  
@@ -67,7 +66,7 @@ refused, ask once more 2 s later.
  	pdu->packet_type = 0;
  	pdu->rsvd = 0;
  
-@@ -4482,6 +4506,10 @@
+@@ -4550,6 +4574,10 @@
  	struct iovec iov = { operands, operand_count };
  	uint16_t events = 0;
  	uint8_t count, cap;
@@ -78,7 +77,7 @@ refused, ask once more 2 s later.
  
  	if (code == AVC_CTYPE_REJECTED || code == AVC_CTYPE_NOT_IMPLEMENTED ||
  							operands == NULL)
-@@ -4493,8 +4521,8 @@
+@@ -4561,8 +4589,8 @@
  	if (!util_iov_pull_u8(&iov, &cap) || cap != CAP_EVENTS_SUPPORTED)
  		return FALSE;
  
@@ -89,16 +88,16 @@ refused, ask once more 2 s later.
  		timeout_remove(session->browsing_timer);
  		session->browsing_timer = 0;
  		avctp_connect_browsing(session->conn);
-@@ -4598,6 +4626,8 @@
+@@ -4665,6 +4693,8 @@
+ 		timeout_remove(session->browsing_timer);
  		session->browsing_timer = 0;
  	}
- 
-+	session->browsing_waiting = false;
 +
++	session->browsing_waiting = false;
+ 
  	session->browsing_id = avctp_register_browsing_pdu_handler(
  							session->conn,
- 							handle_browsing_pdu,
-@@ -4664,6 +4694,7 @@
+@@ -4732,6 +4762,7 @@
  	struct avrcp *session = user_data;
  
  	session->browsing_timer = 0;
@@ -106,7 +105,7 @@ refused, ask once more 2 s later.
  
  	avctp_connect_browsing(session->conn);
  
-@@ -4672,22 +4703,41 @@
+@@ -4740,18 +4771,37 @@
  
  static void avrcp_connect_browsing(struct avrcp *session)
  {
@@ -135,10 +134,10 @@ refused, ask once more 2 s later.
  
 -	session->browsing_timer = timeout_add_seconds(AVRCP_BROWSING_TIMEOUT,
 +	session->browsing_timer = timeout_add_seconds(timeout,
- 							connect_browsing,
- 							session, NULL);
- }
- 
++							connect_browsing,
++							session, NULL);
++}
++
 +static void avrcp_retry_browsing(struct avrcp *session)
 +{
 +	if (session->browsing_retried || session->browsing_timer > 0)
@@ -146,38 +145,32 @@ refused, ask once more 2 s later.
 +
 +	session->browsing_retried = true;
 +	session->browsing_timer = timeout_add_seconds(AVRCP_BROWSING_RETRY,
-+							connect_browsing,
-+							session, NULL);
-+}
-+
- static void target_init(struct avrcp *session)
- {
- 	struct avrcp_server *server = session->server;
-@@ -4937,9 +4987,17 @@
+ 							connect_browsing,
+ 							session, NULL);
+ }
+@@ -5007,9 +5057,17 @@
  
  		break;
  	case AVCTP_STATE_CONNECTED:
 -		if (session == NULL || session->control_id > 0)
 +		if (session == NULL)
- 			break;
- 
++			break;
++
 +		if (session->control_id > 0) {
 +			/* Back from connecting the browsing channel: failed */
 +			if (old_state == AVCTP_STATE_BROWSING_CONNECTING)
 +				avrcp_retry_browsing(session);
-+			break;
+ 			break;
 +		}
-+
+ 
 +		/* The remote may open browsing while control still connects */
  		session_init_control(session);
  
  		break;
-@@ -4974,11 +5032,21 @@
- 		avctp_id = avctp_add_state_cb(NULL, state_changed, NULL);
- 
+@@ -5046,9 +5104,22 @@
  	return server;
-+}
-+
+ }
+ 
 +static void session_free(void *data)
 +{
 +	struct avrcp *session = data;
@@ -185,9 +178,12 @@ refused, ask once more 2 s later.
 +	if (session->browsing_timer > 0)
 +		timeout_remove(session->browsing_timer);
 +
++	if (session->scan_timer > 0)
++		timeout_remove(session->scan_timer);
++
 +	g_free(session);
- }
- 
++}
++
  static void avrcp_server_unregister(struct avrcp_server *server)
  {
 -	g_slist_free_full(server->sessions, g_free);

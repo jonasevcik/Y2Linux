@@ -26,6 +26,12 @@ pub enum Trigger {
 /// reconnect to their last source when they or it come on, and a page racing that connection left
 /// BlueZ answering InProgress for minutes (Y2Reborn #92, F65).
 pub const ADOPTION: Duration = Duration::from_secs(3);
+/// How long after a pairing from the other side a link has to stay before the device is asked what
+/// it offers: a car ends the link it paired over within a moment (0.2 s seen).
+pub const PAIRED_LINK: Duration = Duration::from_secs(1);
+/// A car that ended the link it paired over connects by itself within seconds when nothing pages
+/// it. One that is not back by then waits for the player: connect to it.
+pub const RETURN_WITHIN: Duration = Duration::from_secs(10);
 /// After a failed try: the next one this much later.
 const SPACING: [Duration; 3] = [
     Duration::from_secs(3),

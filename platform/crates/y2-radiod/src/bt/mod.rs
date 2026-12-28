@@ -118,12 +118,22 @@ struct Record {
     ended: Option<Ended>,
     /// Connected since.
     connected_since: Option<Instant>,
-    /// Connected but not set up (no resolved services and no BlueALSA PCM) since: a set-up that
+    /// Connected but not set up (no resolved services and no BlueALSA PCM), with no pairing under
+    /// way, since: a set-up that
     /// does not finish is cancelled. Counted from when the set-up went missing, not from the
     /// connect: a codec change briefly removes the PCM of a headset that connected by itself
     /// (never resolved), and counting from the connect cancelled it at once (owner's AirPods,
     /// 2026-11-04 10:49:30).
     unset_since: Option<Instant>,
+    /// A connected, saved device that should play audio and of which no such service is known:
+    /// when to ask it again (`Controller::look_up_services`).
+    look_up: Option<Instant>,
+    /// Paired from its side and no audio of it yet: BlueZ has not looked its services up, so the
+    /// ones it lists are what a search heard at most.
+    unlooked: bool,
+    /// Paired from its side over a link that is still up: should the device end that link and
+    /// not come back, it is paged.
+    page_once: bool,
     /// Connected and resolved, but no BlueALSA PCM yet: since when, and whether the A2DP profile
     /// was asked for once already.
     pcm_missing_since: Option<Instant>,
@@ -333,8 +343,11 @@ impl Controller {
         for record in self.records.values() {
             consider(record.episode.as_ref().map(|e| e.next));
             consider(record.connecting.map(|at| at + links::STUCK));
+            // A link without a bond stops counting as a pairing then.
+            consider(record.connected_since.map(|at| at + links::HALF_CONNECTED));
             consider(record.unset_since.map(|at| at + links::HALF_CONNECTED));
             consider(record.pcm_missing_since.map(|at| at + settle::PCM_WAIT));
+            consider(record.look_up);
         }
         consider(self.discovery.as_ref().map(|d| d.until));
         consider(self.pairing.deadline());

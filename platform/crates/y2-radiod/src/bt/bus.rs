@@ -38,6 +38,8 @@ pub enum Kind {
     Profile,
     /// Registering the Hands-Free battery profile with BlueZ.
     HfpProfile,
+    /// The services of a connected car, looked up again (ConnectProfile).
+    Lookup(String),
 }
 
 pub struct Call {
@@ -292,6 +294,7 @@ impl Controller {
                             "message": text
                         }),
                     );
+                    self.pairing.link_lost(&path);
                     self.reasons.insert(path, ended);
                     self.dirty = true;
                 }

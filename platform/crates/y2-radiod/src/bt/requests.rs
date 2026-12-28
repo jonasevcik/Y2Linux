@@ -19,15 +19,29 @@ impl Controller {
         self.dirty = true;
         let reply = match request {
             Request::BluetoothPower { on, persist } => self.set_power(on, persist),
-            Request::Scan { on } => self.scan(on),
+            Request::Scan { on } => {
+                let reply = self.scan(on);
+                self.pairing.searched |= on && reply.ok;
+                reply
+            }
             Request::Pair { address } => self.pair(&address),
             Request::Connect { address } => self.connect(&address),
             Request::Disconnect { address } => self.user_disconnect(&address),
             Request::Forget { address } => self.forget(&address),
-            Request::Confirm { accept } => match self.confirm(accept) {
-                true => Reply::done(),
-                false => Reply::refused("no_pairing_question"),
-            },
+            Request::Confirm { accept } => {
+                let shown = self.pairing.shown().filter(|p| p.answered);
+                if self.confirm(accept) {
+                    if let Some(shown) = shown.filter(|_| !accept) {
+                        self.abandon_pairing(&shown.device);
+                    }
+                    // The owner's own answer; a timeout or a sleep answers too.
+                    self.journal
+                        .event("agent_answered", serde_json::json!({"accept": accept}));
+                    Reply::done()
+                } else {
+                    Reply::refused("no_pairing_question")
+                }
+            }
             Request::CodecPreference { preference } => self.preference(&preference),
             Request::DeviceName { name } => self.rename(&name),
             Request::Volume { address, volume } => self.volume(&address, volume),
@@ -86,6 +100,7 @@ impl Controller {
         } else {
             self.asked = None;
             self.stop_discovery(false);
+            self.pairing.drop_answered(None);
             self.close_pairing_window();
         }
         if on {
@@ -180,10 +195,21 @@ impl Controller {
         let Some(dev) = self.world.devices.get(address) else {
             return Reply::refused("device_not_found");
         };
-        if dev.paired || dev.bonded {
+        let (path, saved) = (dev.path.clone(), dev.paired || dev.bonded);
+        let connected = dev.connected;
+        // A new try: the last one's failure is not its failure.
+        self.failure = None;
+        self.pairing.awaited = None;
+        // One pairing at a time for a device: BlueZ answers a second Pair InProgress, and the
+        // device's own pairing (a car) is the one the owner is being asked about.
+        let theirs = self.pairing.theirs(&path, connected);
+        if theirs || self.in_flight(|k| matches!(k, Kind::Pair(a) if a == address)) {
+            return Reply::done();
+        }
+        self.pairing.cancelled = None;
+        if saved {
             return self.pair_again(address);
         }
-        let path = dev.path.clone();
         let Some(owner) = self.world.bluez.clone() else {
             return Reply::refused("bluetooth_not_ready");
         };
@@ -213,8 +239,8 @@ impl Controller {
         if !reply.ok {
             return reply;
         }
-        self.failure = None;
         self.repair = Some((address.to_owned(), Instant::now() + PAIR_DEADLINE));
+        self.pairing.searched = false;
         self.scan(true)
     }
 
@@ -235,7 +261,7 @@ impl Controller {
             self.repair = None;
             self.fail(
                 "pair_failed",
-                "Couldn't find the headphones again. Put them in pairing mode and try again.",
+                "Couldn't find the device again. Put it in pairing mode and try again.",
                 Some(&address),
             );
         }
@@ -249,14 +275,19 @@ impl Controller {
             self.set_power(true, true);
         }
         self.held.remove(address);
+        // The owner's tap: a device that paired again meanwhile no longer holds its place.
+        self.pairing.repairing = None;
+        // The owner turned to a device: none is waited for any more.
+        self.pairing.awaited = None;
         self.asked = Some(address.to_owned());
         self.failure = None;
         self.trigger(address, Trigger::User);
         Reply::done()
     }
 
-    fn user_disconnect(&mut self, address: &str) -> Reply {
+    pub(super) fn user_disconnect(&mut self, address: &str) -> Reply {
         self.held.insert(address.to_owned());
+        self.pairing.awaited = None;
         if self.asked.as_deref() == Some(address) {
             self.asked = None;
         }
@@ -275,7 +306,7 @@ impl Controller {
         Reply::done()
     }
 
-    fn forget(&mut self, address: &str) -> Reply {
+    pub(super) fn forget(&mut self, address: &str) -> Reply {
         let (Some(owner), Some(adapter), Some(path)) = (
             self.world.bluez.clone(),
             self.world.adapter.as_ref().map(|a| a.path.clone()),
@@ -295,6 +326,7 @@ impl Controller {
             self.desired.save_policy(&self.root);
         }
         self.records.remove(address);
+        self.pairing.awaited = None;
         let Ok(path) = dbus::Path::new(path) else {
             return Reply::refused("device_not_found");
         };

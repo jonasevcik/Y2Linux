@@ -176,3 +176,29 @@ int y2_wmt_function(struct y2_conn *c, unsigned function, bool enable)
 	if (function != Y2_CONN_BT && function != Y2_CONN_WIFI && function != Y2_CONN_FM) return -EINVAL;
 	return y2_conn_wmt(c, request, sizeof(request), reply, sizeof(reply));
 }
+/* Stock wmt_dev_tm_temp_query: the thermal sensor on, read, off. The chip must
+ * be powered by a function; lifecycle keeps that so, and keeps other commands
+ * from replacing the reply before it is read. */
+int y2_wmt_temperature(struct y2_conn *c, int *celsius)
+{
+	static const unsigned char done[] = {2, 0x11, 1, 0, 0};
+	unsigned char request[] = {1, 0x11, 1, 0, 1};
+	int ret, off;
+
+	mutex_lock(&c->lifecycle);
+	ret = c->powered && !c->failure ? y2_psm_get(c) : -ENETDOWN;
+	if (ret) goto out;
+	ret = y2_conn_wmt_awake(c, request, sizeof(request), done, sizeof(done));
+	if (!ret) {
+		request[4] = 2;
+		ret = y2_conn_wmt_awake(c, request, sizeof(request), NULL, 6);
+		if (!ret) *celsius = y2_wmt_celsius(c->response_data[5]);
+		request[4] = 3;
+		off = y2_conn_wmt_awake(c, request, sizeof(request), done, sizeof(done));
+		if (!ret) ret = off;
+	}
+	y2_psm_put(c);
+out:
+	mutex_unlock(&c->lifecycle);
+	return ret;
+}

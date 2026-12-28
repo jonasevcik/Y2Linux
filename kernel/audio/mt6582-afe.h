@@ -55,10 +55,44 @@
 #define FM_ROUTE ((1U << 16) | (1U << 22))
 #define FM_RATE 48000U
 #define PCM_MAX_BYTES (256U * 1024)
+/* Built-in microphone: the MT6323 ADC uplink arrives on the internal ADDA
+ * interface, I03/I04 -> O09/O10 feed VUL (memif 2). Register fields from the
+ * GPL MT8127 driver (bq aquaris-M10 mt_soc_afe_control.c SetI2SAdcIn,
+ * SetI2SAdcEnable; mt_soc_pcm_capture.c), confirmed by a register-level lab
+ * capture on a Y2 (docs/knowledge/microphone.md). It shares IRQ2 with FM. */
+#define AFE_CONN3 0x002c
+#define AFE_VUL_BASE 0x0080
+#define AFE_VUL_END 0x0088
+#define AFE_VUL_CUR 0x008c
+#define AFE_ADDA_UL_SRC_CON0 0x0114
+#define AFE_ADDA_TOP_CON0 0x0120
+#define AFE_ADDA_UL_DL_CON0 0x0124
+#define AFE_ADDA_NEWIF_CFG0 0x0138
+#define AFE_ADDA_NEWIF_CFG1 0x013c
+#define VUL_ON (1U << 3)
+#define VUL_RATE_SHIFT 16
+#define VUL_MONO (1U << 27)
+#define MIC_ROUTE ((1U << 0) | (1U << 3)) /* I03 -> O09, I04 -> O10 */
+#define ADC_CLOCK_PDN (1U << 24)	  /* AUDIO_TOP_CON0 */
+#define ADDA_EXTERNAL_ADC 1U		  /* AFE_ADDA_TOP_CON0 */
+#define UL_SRC_ON 1U
+#define UL_VOICE_MODE (0xfU << 17)
+#define UL_NEWIF_RATE (3U << 10)
+#define UL_NEWIF_CFG0 0x03f87201U /* up8x txif, saturation on */
+#define ADDA_ON 1U
 /* Pure bounds/rate helpers shared with the targeted host tests. */
 static inline int mt6582_rate_code(unsigned rate)
 {
 	return rate == 44100 ? 9 : rate == 48000 ? 10 : -1;
+}
+/* Uplink rates: memif code, and the ADDA voice mode (8k 0, 16k 1, 32k 2, 48k 3). */
+static inline int mt6582_ul_rate_code(unsigned rate)
+{
+	return rate == 8000 ? 0 : rate == 16000 ? 4 : rate == 32000 ? 8 : rate == 48000 ? 10 : -1;
+}
+static inline unsigned mt6582_ul_voice_mode(unsigned rate)
+{
+	return rate == 8000 ? 0 : rate == 16000 ? 1 : rate == 32000 ? 2 : 3;
 }
 static inline int mt6582_dma_valid(unsigned long long addr, unsigned bytes)
 {

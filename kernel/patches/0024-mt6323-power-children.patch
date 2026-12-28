@@ -1,6 +1,6 @@
 --- a/drivers/mfd/mt6397-core.c
 +++ b/drivers/mfd/mt6397-core.c
-@@ -125,6 +125,20 @@
+@@ -125,6 +125,23 @@
  
  static const struct mfd_cell mt6323_devs[] = {
  	{
@@ -16,12 +16,15 @@
 +	}, {
 +		.name = "y2-backlight",
 +		.of_compatible = "innioasis,y2-backlight",
++	}, {
++		.name = "y2-mt6323-mic",
++		.of_compatible = "innioasis,y2-mt6323-mic",
 +	},
 +	{
  		.name = "mt6323-rtc",
  		.num_resources = ARRAY_SIZE(mt6323_rtc_resources),
  		.resources = mt6323_rtc_resources,
-@@ -362,7 +376,7 @@
+@@ -362,7 +379,7 @@
  	 */
  	pmic->regmap = dev_get_regmap(pdev->dev.parent, NULL);
  	if (!pmic->regmap)
@@ -30,7 +33,7 @@
  
  	pmic_core = of_device_get_match_data(&pdev->dev);
  	if (!pmic_core)
-@@ -431,11 +445,17 @@
+@@ -431,11 +448,17 @@
  };
  MODULE_DEVICE_TABLE(platform, mt6397_id);
  

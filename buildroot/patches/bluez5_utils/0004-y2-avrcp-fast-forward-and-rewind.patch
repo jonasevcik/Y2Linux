@@ -1,0 +1,195 @@
+From: Y2Linux
+Subject: [PATCH] avrcp: fast-forward and rewind reach a local player
+
+A player registered over D-Bus is given play, pause, stop, next and
+previous. Fast-forward and rewind go to uinput instead, so holding the
+button on a remote does nothing to the player.
+
+The player is now told when the button is held and when it is let go,
+with a Scan(int32) call: 1 forward, -1 back, 0 stop. The hold also ends
+when the press is not repeated within two seconds, and when the remote
+disconnects. A release without a press is ignored.
+---
+--- a/profiles/audio/avrcp-player.c
++++ b/profiles/audio/avrcp-player.c
+@@ -101,6 +101,13 @@ static const char *lp_get_name(void *user_data)
+ 	struct player_link *p = user_data;
+ 
+ 	return local_player_get_player_name(p->lp);
++}
++
++static bool lp_scan(int32_t direction, void *user_data)
++{
++	struct player_link *p = user_data;
++
++	return local_player_scan(p->lp, direction);
+ }
+ 
+ static bool lp_play(void *user_data)
+@@ -149,6 +156,7 @@ static struct avrcp_player_cb avrcp_cb = {
+ 	.get_duration = lp_get_duration,
+ 	.get_status = lp_get_status,
+ 	.get_name = lp_get_name,
++	.scan = lp_scan,
+ 	.play = lp_play,
+ 	.stop = lp_stop,
+ 	.pause = lp_pause,
+--- a/profiles/audio/avrcp.c
++++ b/profiles/audio/avrcp.c
+@@ -281,6 +281,9 @@ struct avrcp {
+ 	unsigned int control_id;
+ 	unsigned int browsing_id;
+ 	unsigned int browsing_timer;
++	/* The held button, 1 fast-forward, -1 rewind, 0 none */
++	int32_t scan;
++	unsigned int scan_timer;
+ 	uint16_t supported_events;
+ 	uint8_t transaction;
+ 	struct pending_pdu *pending_pdu;
+@@ -1590,6 +1593,65 @@ static bool avrcp_handle_previous(struct avrcp *sessio
+ 		return false;
+ 
+ 	return player->cb->previous(player->user_data);
++}
++
++static void scan_stop(struct avrcp *session)
++{
++	struct avrcp_player *player = target_get_player(session);
++
++	if (session->scan_timer > 0) {
++		timeout_remove(session->scan_timer);
++		session->scan_timer = 0;
++	}
++
++	if (!session->scan)
++		return;
++
++	session->scan = 0;
++
++	if (player != NULL && player->cb->scan != NULL)
++		player->cb->scan(0, player->user_data);
++}
++
++static bool scan_timeout(void *user_data)
++{
++	struct avrcp *session = user_data;
++
++	session->scan_timer = 0;
++	scan_stop(session);
++
++	return FALSE;
++}
++
++/* Fast-forward and rewind last as long as they are held */
++static bool handle_scan(struct avrcp *session, int32_t direction, bool pressed)
++{
++	struct avrcp_player *player = target_get_player(session);
++
++	if (player == NULL || player->cb->scan == NULL)
++		return false;
++
++	if (!pressed) {
++		/* Some remotes release a button they never pressed */
++		if (session->scan == direction)
++			scan_stop(session);
++		return true;
++	}
++
++	if (session->scan != direction) {
++		if (!player->cb->scan(direction, player->user_data))
++			return false;
++		session->scan = direction;
++	}
++
++	/* A held button is pressed again before this runs out */
++	if (session->scan_timer > 0)
++		timeout_remove(session->scan_timer);
++
++	session->scan_timer = timeout_add_seconds(2, scan_timeout, session,
++									NULL);
++
++	return true;
+ }
+ 
+ static const struct passthrough_handler passthrough_handlers[] = {
+@@ -1606,6 +1668,12 @@ static bool handle_passthrough(struct avctp *conn, uin
+ {
+ 	struct avrcp *session = user_data;
+ 	const struct passthrough_handler *handler;
++
++	if (op == AVC_FAST_FORWARD)
++		return handle_scan(session, 1, pressed);
++
++	if (op == AVC_REWIND)
++		return handle_scan(session, -1, pressed);
+ 
+ 	for (handler = session->passthrough_handlers; handler->func;
+ 								handler++) {
+@@ -4441,6 +4509,8 @@ static void target_destroy(struct avrcp *session)
+ 
+ 	DBG("%p", target);
+ 
++	scan_stop(session);
++
+ 	if (player != NULL)
+ 		player->sessions = g_slist_remove(player->sessions, session);
+ 
+--- a/profiles/audio/avrcp.h
++++ b/profiles/audio/avrcp.h
+@@ -83,6 +83,8 @@ struct avrcp_player_cb {
+ 	uint32_t (*get_position)(void *user_data);
+ 	uint32_t (*get_duration)(void *user_data);
+ 	const char *(*get_name)(void *user_data);
++	/* Fast-forward (1) or rewind (-1) is held, or let go (0) */
++	bool (*scan)(int32_t direction, void *user_data);
+ 	bool (*play)(void *user_data);
+ 	bool (*stop)(void *user_data);
+ 	bool (*pause)(void *user_data);
+--- a/profiles/audio/media.c
++++ b/profiles/audio/media.c
+@@ -2244,11 +2244,35 @@ static bool local_player_send(struct local_player *mp,
+ 
+ 	msg = dbus_message_new_method_call(mp->sender, mp->path,
+ 					MEDIA_PLAYER_INTERFACE, name);
++	if (msg == NULL) {
++		error("Couldn't allocate D-Bus message");
++		return false;
++	}
++
++	g_dbus_send_message(btd_get_dbus_connection(), msg);
++
++	return true;
++}
++
++bool local_player_scan(struct local_player *mp, int32_t direction)
++{
++	dbus_int32_t value = direction;
++	DBusMessage *msg;
++
++	DBG("%d", direction);
++
++	if (!mp->control)
++		return false;
++
++	msg = dbus_message_new_method_call(mp->sender, mp->path,
++					MEDIA_PLAYER_INTERFACE, "Scan");
+ 	if (msg == NULL) {
+ 		error("Couldn't allocate D-Bus message");
+ 		return false;
+ 	}
+ 
++	dbus_message_append_args(msg, DBUS_TYPE_INT32, &value,
++							DBUS_TYPE_INVALID);
+ 	g_dbus_send_message(btd_get_dbus_connection(), msg);
+ 
+ 	return true;
+--- a/profiles/audio/media.h
++++ b/profiles/audio/media.h
+@@ -70,6 +70,7 @@ bool local_player_have_track(struct local_player *lp);
+ uint32_t local_player_get_duration(struct local_player *lp);
+ const char *local_player_get_player_name(struct local_player *lp);
+ bool local_player_have_track(struct local_player *lp);
++bool local_player_scan(struct local_player *lp, int32_t direction);
+ bool local_player_play(struct local_player *lp);
+ bool local_player_stop(struct local_player *lp);
+ bool local_player_pause(struct local_player *lp);

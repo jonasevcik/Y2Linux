@@ -108,6 +108,10 @@ struct Fake {
     /// Hands-Free the car itself opened is listed. 0: an ordinary device.
     new_car: u32,
     looked_up: bool,
+    /// The class of a device that is neither headphones nor `new_car` (a phone); 0: none.
+    class: u32,
+    /// The list of devices does not say the class yet; only asking the device does.
+    class_unlisted: bool,
     /// A search heard the car list its audio sink: BlueZ shows it before any lookup.
     heard: bool,
     disconnects: u32,
@@ -126,6 +130,12 @@ const SYSTEM_NAME: &str = "Y2Linux";
 impl Fake {
     fn alias(&self) -> String {
         self.alias.clone().unwrap_or_else(|| SYSTEM_NAME.into())
+    }
+
+    /// The device's class: headphones (Audio/Video) unless a scenario says otherwise.
+    fn class_of_device(&self) -> u32 {
+        let said = [self.new_car, self.class].into_iter().find(|c| *c != 0);
+        said.unwrap_or(0x0024_0404)
     }
 }
 
@@ -158,8 +168,8 @@ fn bluez_objects(fake: &Fake) -> Objects {
         false => super::world::SINK,
     };
     device.insert("UUIDs".into(), variant(vec![service.to_string()]));
-    if fake.new_car != 0 {
-        device.insert("Class".into(), variant(fake.new_car));
+    if !fake.class_unlisted {
+        device.insert("Class".into(), variant(fake.class_of_device()));
     }
     let mut objects = Objects::new();
     if fake.other_saved {
@@ -313,6 +323,7 @@ fn answer(fake: &Mutex<Fake>, message: &Message, connection: &Connection) -> Mes
                 "PairableTimeout" => message.return_with_args((variant(0u32),)),
                 "Pairable" => message.return_with_args((variant(fake.pairable),)),
                 "Alias" => message.return_with_args((variant(fake.alias()),)),
+                "Class" => message.return_with_args((variant(fake.class_of_device()),)),
                 _ => message.return_with_args((variant(!fake.stranger || fake.paired),)),
             }
         }
@@ -1504,8 +1515,14 @@ fn paired_from_its_side(name: &str, car: Fake) -> Option<Harness> {
         h._bus.address.clone(),
         "RequestConfirmation",
     ));
-    h.until(Duration::from_secs(5), |s| s.pairing.is_some())
+    let shown = h
+        .until(Duration::from_secs(5), |s| s.pairing.is_some())
         .expect("shown");
+    // One that does not call itself Audio/Video is a question, which the owner accepts.
+    if !shown.pairing.is_some_and(|p| p.answered) {
+        let answer = h.ask(Request::Confirm { accept: true });
+        assert!(answer.contains("\"ok\":true"), "{answer}");
+    }
     let _ = h.control.send(Control::Bond);
     fake_until(&h, Duration::from_secs(5), |f| f.trusted).expect("trusted");
     Some(h)
@@ -1802,6 +1819,68 @@ fn a_car_asks_for_a_pin() {
     let done =
         fake_until(&h, Duration::from_secs(5), |f| f.pin_answer.is_some()).expect("answered");
     assert_eq!(done.pin_answer, Some(None), "typing digits here: refused");
+}
+
+/// A device the player does not know yet, and the owner searching.
+fn searching(name: &str, fake: Fake) -> Option<Harness> {
+    let h = Harness::start(name, fake)?;
+    h.until(LONG, |s| s.powered).expect("powered");
+    fake_until(&h, Duration::from_secs(5), |f| f.agent.is_some()).expect("agent");
+    let answer = h.ask(Request::Scan { on: true });
+    assert!(answer.contains("\"ok\":true"), "{answer}");
+    fake_until(&h, Duration::from_secs(5), |f| f.discoverable).expect("visible");
+    Some(h)
+}
+
+/// While the owner only searches, the player says yes by itself to Audio/Video devices alone: a
+/// phone that asks in that time is a question, for its number and for a PIN.
+fn a_phone_that_asks_during_a_search_is_a_question() {
+    let phone = Fake {
+        stranger: true,
+        class: 0x005a_020c,
+        ..Fake::default()
+    };
+    let Some(h) = searching("phone", phone) else {
+        return;
+    };
+    for member in ["RequestConfirmation", "RequestPinCode"] {
+        h.fake.lock().expect("fake").pin_answer = None;
+        let _ = h
+            .control
+            .send(Control::AskCode(h._bus.address.clone(), member));
+        let shown = h
+            .until(Duration::from_secs(5), |s| s.pairing.is_some())
+            .expect("shown");
+        assert!(!shown.pairing.is_some_and(|p| p.answered), "{member}");
+        let early = fake_until(&h, Duration::from_millis(500), |f| f.pin_answer.is_some());
+        assert!(early.is_none(), "{member}: answered without the owner");
+        let answer = h.ask(Request::Confirm { accept: false });
+        assert!(answer.contains("\"ok\":true"), "{answer}");
+        fake_until(&h, Duration::from_secs(5), |f| f.pin_answer == Some(None)).expect("refused");
+        h.until(Duration::from_secs(5), |s| s.pairing.is_none())
+            .expect("gone");
+    }
+}
+
+/// A car never seen can ask before the list of devices says its class: the device is asked.
+fn a_car_not_listed_yet_is_answered_by_its_class() {
+    let car = Fake {
+        stranger: true,
+        class_unlisted: true,
+        ..Fake::default()
+    };
+    let Some(h) = searching("unlisted", car) else {
+        return;
+    };
+    let _ = h.control.send(Control::AskCode(
+        h._bus.address.clone(),
+        "RequestConfirmation",
+    ));
+    let answered = fake_until(&h, Duration::from_secs(5), |f| f.pin_answer.is_some());
+    assert_eq!(
+        answered.and_then(|f| f.pin_answer),
+        Some(Some("yes".into()))
+    );
 }
 
 /// A search for devices and a Pair of the unpaired car, as the owner does it.
@@ -2164,6 +2243,14 @@ const SCENARIOS: &[(&str, fn())] = &[
     (
         "a_saved_car_with_unknown_services_is_asked_again",
         a_saved_car_with_unknown_services_is_asked_again,
+    ),
+    (
+        "a_phone_that_asks_during_a_search_is_a_question",
+        a_phone_that_asks_during_a_search_is_a_question,
+    ),
+    (
+        "a_car_not_listed_yet_is_answered_by_its_class",
+        a_car_not_listed_yet_is_answered_by_its_class,
     ),
 ];
 

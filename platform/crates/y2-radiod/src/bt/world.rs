@@ -227,6 +227,11 @@ pub fn observe(channel: &Channel, generations: &mut Generations) -> Result<World
     Ok(world)
 }
 
+/// Major class Audio/Video (4, bits 8 to 12): headphones, speakers, car units.
+pub fn audio_video_class(class: u64) -> bool {
+    (class >> 8) & 0x1f == 4
+}
+
 fn bluez_objects(world: &mut World, objects: Objects) {
     let mut volumes: HashMap<String, (String, u8)> = HashMap::new();
     for (path, interfaces) in &objects {
@@ -260,9 +265,8 @@ fn bluez_objects(world: &mut World, objects: Objects) {
             .is_some_and(|mut uuids| {
                 uuids.any(|u| u.as_str().is_some_and(|s| s.eq_ignore_ascii_case(SINK)))
             });
-        // Major class Audio/Video (4, bits 8 to 12): headphones, speakers, car units.
         let class = p.get("Class").and_then(|v| v.0.as_u64()).unwrap_or(0);
-        let audio_video = (class >> 8) & 0x1f == 4;
+        let audio_video = audio_video_class(class);
         let path = path.to_string();
         let (transport, volume) = match volumes.remove(&path) {
             Some((transport, volume)) => (Some(transport), Some(volume)),

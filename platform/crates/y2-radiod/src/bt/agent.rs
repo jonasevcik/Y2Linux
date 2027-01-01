@@ -1,7 +1,8 @@
 //! The pairing agent (`DisplayYesNo`): BlueZ's questions become the owner's yes/no on the screen;
 //! an unanswered one is refused after 60 s. A number to compare or a PIN to type is answered
-//! with yes at once when the owner asked for the pairing (picked the device, or is searching): a
-//! car gives up after about 11 s without an answer. The code stays on the screen, with Cancel. A device that asks for a PIN (older car head units,
+//! with yes at once when the owner asked for the pairing (picked the device, or is searching and
+//! its class is Audio/Video): a car gives up after about 11 s without an answer. The code stays
+//! on the screen, with Cancel. A device that asks for a PIN (older car head units,
 //! Y2Reborn #239) gets a fresh random one that the screen shows and the owner types there; a
 //! passkey or PIN the other device shows is displayed too. Typing a code on the player
 //! (`RequestPasskey`) is not offered: those requests are refused and journaled.
@@ -303,23 +304,41 @@ impl Controller {
     }
 
     /// Whether the player says yes by itself: the owner asked for this pairing, by picking the
-    /// device or by searching, and a number or a PIN is compared or typed on the other side.
+    /// device or by searching (then for an Audio/Video device only), and a number or a PIN is
+    /// compared or typed on the other side.
     fn answers_itself(&self, member: &str, device: &str, picked: bool) -> bool {
         // One welcome at a time: the next device is a question.
         let free = self.pairing.welcomed.as_ref();
         let free = free.filter(|_| !self.pairing.welcome_lost);
-        let searching = !self.in_flight(|k| matches!(k, Kind::Pair(_)))
-            && free.is_none_or(|(path, _)| path == device)
-            && self.pairing.searched
-            && self
-                .pairing
-                .visible_until
-                .is_some_and(|at| at > Instant::now());
+        let invited = || {
+            !self.in_flight(|k| matches!(k, Kind::Pair(_)))
+                && free.is_none_or(|(path, _)| path == device)
+                && self.pairing.searched
+                && self
+                    .pairing
+                    .visible_until
+                    .is_some_and(|at| at > Instant::now())
+                && self.audio_video(device)
+        };
         match member {
-            "RequestConfirmation" => picked || searching,
-            "RequestPinCode" => searching,
+            "RequestConfirmation" => picked || invited(),
+            "RequestPinCode" => invited(),
             _ => false,
         }
+    }
+
+    /// Whether `device` calls itself Audio/Video. A car never seen can ask before the next look
+    /// at the world lists it, and does not wait long: BlueZ is asked then.
+    fn audio_video(&self, device: &str) -> bool {
+        let listed = |d: &super::world::Dev| d.path == device && d.audio_video;
+        if self.world.devices.values().any(listed) {
+            return true;
+        }
+        let (Some(owner), Some(bus)) = (self.world.bluez.as_deref(), self.bus.as_ref()) else {
+            return false;
+        };
+        super::world::get(&bus.channel, owner, device, "org.bluez.Device1", "Class")
+            .is_ok_and(|class: u32| super::world::audio_video_class(class.into()))
     }
 
     /// Say yes to `message` at once; a device that pairs from its side is welcomed.
